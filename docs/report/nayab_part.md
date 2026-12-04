@@ -119,9 +119,15 @@ Linux machines would see different file hashes for the same code.
   DagsHub bucket.
 - `retraining_flow` (20:30 PKT) runs **Evidently** drift reports. The current window is compared
   with the same season in the training years (±14 days, daylight hours only), so normal changes
-  between seasons do not count as drift.
+  between seasons do not count as drift. Each input's drift threshold is calibrated from past
+  years: it is set just above how much the same dates normally differ from year to year
+  (95th percentile, never below Evidently's default 0.1). Each run records the reference period
+  (training years and day-of-year range), the current period, the row counts with nights left
+  out, the per-column scores and thresholds, and the decision: *drifted* when more than half of
+  the six weather inputs have drifted. The current data's source is recorded too (`pv_model`,
+  simulated).
 
-Retraining is triggered only if drift lasts for **3 consecutive daily runs**, with a **7-day
+Retraining is triggered only if drift lasts for **3 consecutive days**, with a **7-day
 cooldown** between retrains. A trigger only starts training. Member 2's evaluation and promotion
 gate decide whether the new model is deployed.
 
@@ -130,7 +136,13 @@ gate decide whether the new model is deployed.
 - **Different hour conventions** between the APIs. Without the shifts in Section 2, the data
   would be misaligned by an hour and the dataset would be missing its last hour.
 - **False drift alarms.** Comparing against the whole year flagged normal seasonal weather as
-  drift. Comparing against the same season, and requiring the drift to persist, fixed this.
+  drift. Comparing against the same season helped, but with Evidently's fixed threshold (0.1)
+  a 9-day window of perfectly normal 2023 weather still counted as drift on every input.
+  Calibrating each input's threshold from past years fixed this. On 2026-12-04 the check
+  flagged only wind speed (1 of 6 inputs, so *not drifted*): daylight wind averaged 0.70 m/s,
+  against 1.80 in the 2020–2022 reference. Open-Meteo's archive shows lower wind on the same
+  dates in 2024 (0.86) and 2025 (0.99) as well, so this is a lasting change in the weather data,
+  not a mix-up between data sources (both Open-Meteo endpoints give identical values for 2026).
 - **Hashes differing between machines** because of CRLF vs LF line endings. Fixed by
   standardising on LF.
 

@@ -7,7 +7,10 @@ Files produced:
   data/processed/metadata.json                           summary, pv_model k, params -> DVC
   data/interim/raw_daily/<site_id>_<date>.parquet        daily API pull             -> DagsHub daily/
   data/interim/recent/<site_id>.parquet                  rolling weather + actuals  -> DagsHub daily/
-  data/interim/forecast_inputs/<site_id>_<date>.parquet  next-day inputs for the API -> DagsHub daily/
+  data/interim/history/<site_id>_<fdate>.{parquet,json}  168 h for /predict (history.py) -> DagsHub daily/
+  data/interim/forecast_inputs/<site_id>_<date>.parquet  next-day weather forecast   -> DagsHub daily/
+                                                         (not a TFT input: the model uses calendar
+                                                         features for the forecast day)
 """
 
 from __future__ import annotations
@@ -156,14 +159,21 @@ def ingest_daily(site: dict, today_local: pd.Timestamp | None = None,
     Uses Open-Meteo's forecast endpoint with past_days, which returns recent analysed weather
     for the past days and the forecast for the coming days in one consistent series.
     """
+    from solarcast.data import history
+
     tz = params()["data"]["timezone"]
-    today = (today_local or pd.Timestamp.now(tz=tz)).tz_convert(tz).normalize()
+    now = today_local or pd.Timestamp.now(tz=tz)
+    today = now.tz_convert(tz).normalize()
     raw = open_meteo.fetch_forecast(site, past_days=past_days, forecast_days=2)
     stamp = today.strftime("%Y-%m-%d")
     raw_path = _save(raw, INTERIM_DIR / "raw_daily" / f"{site['site_id']}_{stamp}.parquet")
 
     weather = preprocess.clean_weather(raw)
-    cutoff = today.tz_convert("UTC")  # hours before local midnight today are "observed"
+    # History runs up to the forecast start (tomorrow 00:00 PKT), as in the training windows.
+    # Hours after `now` (the evening, at night) use Open-Meteo's forecast; history.py records
+    # how many. The next daily run replaces them with analysed values.
+    forecast_date = (today + pd.Timedelta(days=1)).date()
+    cutoff = history.forecast_start(forecast_date)
     observed = weather[weather[S.TIMESTAMP] < cutoff]
     forecast = open_meteo.next_day_window(weather, today)
     validate.validate_weather_input(forecast, expected_rows=params()["window"]["horizon_hours"])
@@ -184,6 +194,9 @@ def ingest_daily(site: dict, today_local: pd.Timestamp | None = None,
         "recent": _save(recent, recent_path),
         "forecast_inputs": _save(forecast, FORECAST_DIR / f"{site['site_id']}_{stamp}.parquet"),
     }
+    observed_until = now.tz_convert("UTC").floor("h")
+    paths.update(history.build_for_site(site, forecast_date, recent=recent,
+                                        observed_until=observed_until))
     for p in (raw_path, *paths.values()):
         storage.maybe_upload(p, storage.key("daily", f"{p.parent.name}/{p.name}"))
     return paths

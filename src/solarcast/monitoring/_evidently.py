@@ -19,10 +19,16 @@ _VALUE_DRIFT = re.compile(r"ValueDrift\(column=(?P<col>[^,]+),method=(?P<method>
                           r"threshold=(?P<thr>[^)]+)\)")
 
 
-def data_drift(reference: pd.DataFrame, current: pd.DataFrame, html_path: Path) -> dict:
+def data_drift(reference: pd.DataFrame, current: pd.DataFrame, html_path: Path,
+               thresholds: dict[str, float] | None = None) -> dict:
+    """Normed Wasserstein for every column (also on small samples), drifted when >= threshold.
+
+    thresholds: per-column values; columns left out use Evidently's default (0.1).
+    """
+    preset = DataDriftPreset(method="wasserstein", per_column_threshold=thresholds or None)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        snapshot = Report([DataDriftPreset()]).run(current_data=current, reference_data=reference)
+        snapshot = Report([preset]).run(current_data=current, reference_data=reference)
     snapshot.save_html(str(html_path))
     snapshot.save_json(str(html_path.with_suffix(".json")))
     return parse(snapshot.dict())
