@@ -1,0 +1,13 @@
+ Container mlops_solarcast-prefect-1 Running 
+ Container mlops_solarcast-pipeline-run-a68069f700ed Creating 
+ Container mlops_solarcast-pipeline-run-a68069f700ed Created 
+pipeline: DAGSHUB_TOKEN not set - DVC pull/push and bucket uploads are off
+13:13:02.595 | INFO    | Flow run 'likable-binturong' - Beginning flow run 'likable-binturong' for flow 'solarcast-monitor-and-retrain'
+13:13:02.904 | INFO    | Flow run 'likable-binturong' - View at http://prefect:4200/runs/flow-run/997d2ee9-1848-42d6-9fff-85386a7a4821
+13:13:33.503 | INFO    | Task run 'drift-report' - Finished in state Completed()
+13:13:33.514 | INFO    | Flow run 'likable-binturong' - drift lahore_pvgis_01: share 0.83 (threshold 0.5), drifted columns ['cloud_cover_pct', 'ghi_wm2', 'gti_wm2', 'rel_humidity_pct', 'wind_speed_ms'] -> drifted=True
+13:13:33.533 | INFO    | Task run 'forecast-errors' - Finished in state Completed()
+13:13:33.583 | INFO    | Flow run 'likable-binturong' - retrain decision: {'retrain': True, 'reasons': ['lahore_pvgis_01: controlled demo drift, share 0.83 > 0.5'], 'notes': []}
+13:13:33.585 | WARNING | Flow run 'likable-binturong' - RETRAIN TRIGGERED: lahore_pvgis_01: controlled demo drift, share 0.83 > 0.5
+13:13:33.589 | WARNING | Flow run 'likable-binturong' - dry run: training and the promotion gate are skipped
+13:13:34.015 | INFO    | Flow run 'likable-binturong' - Finished in state Completed()

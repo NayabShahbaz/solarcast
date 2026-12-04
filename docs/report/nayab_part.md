@@ -153,3 +153,98 @@ gate decide whether the new model is deployed.
   stages (`dvc dag`). `validate` must pass before either training stage runs."*
 - `dvc_dag.md`: the same graph as a Mermaid flowchart, if a drawn diagram is preferred.
 - Optional: a screenshot of the DagsHub repo page showing the DVC-tracked `data/` folder.
+
+---
+
+# D2: Operational data, monitoring and retraining (Member 1: Nayab Shahbaz)
+
+## 7. Integration check in a fresh environment
+
+The D1 pipeline was re-run from a **new clone and a new virtual environment** on 2026-12-04:
+install → `dvc pull` (dataset, both models, evaluation outputs) → `pytest` (51 passed) →
+`dvc repro validate` with the data folders deleted. The data stages downloaded all three
+sources again and rebuilt the dataset in **203 s**, and it was **identical** to `data-v1`.
+Three problems were found and fixed: CRLF line endings in `dvc.lock`, Python cache files counted
+as code by DVC, and a lock entry left stale by a code change. The training stages were not
+re-run on purpose, because that would register a new model in the shared registry; their
+hashes match `dvc.lock` instead ([repro_check.md](repro_check.md)).
+
+## 8. Inference-ready history
+
+The TFT forecasts one Lahore day (00:00–24:00 PKT) from the **168 hours just before it**, cut
+exactly as in training. The daily ingestion (20:00 PKT) fetches recent Open-Meteo weather, makes
+pseudo-actuals with the PV model, and writes the request body for `/predict`
+(`data/interim/history/<site>_<date>.json`). Before it is written, the window is checked:
+168 contiguous hours, no duplicates, and the same Pandera contract as the training data (nulls,
+ranges, capacity, zero at night). Any problem stops the run and names the missing hours.
+
+Generation in this window is **simulated**, not measured. Every row carries
+`is_simulated = true`, and the request's `provenance` block says so in words and counts how
+many hours use the weather *forecast* (the evening hours after the daily run). Those forecast
+hours are kept out of the rolling "actuals" file, so they can never be taken for measurements.
+If a daily run is missed, the next one looks back far enough to fill the hole (up to 92 days).
+
+## 9. Drift monitoring
+
+The daily drift check (20:30 PKT) uses **Evidently** to compare the last 14 days of weather
+inputs with the **same season in the training years** (the same dates ±14 days, 2020–2022).
+Only **daylight hours** are compared: night hours are all zero irradiance, so they would hide
+real drift. Each input's threshold is **calibrated from past years**: the 95th percentile of the
+same score on normal windows from 2020–2023, never below 0.1. A site has drifted when **more
+than half** of the six inputs drift. Every run writes an HTML report and a machine-readable
+summary with the reference period, the current period, row counts, per-input scores and
+thresholds, and the decision (Figure Y).
+
+**Result on 2026-12-04** (20 Nov – 4 Dec, 336 of 336 hours): only wind speed drifted
+(score 1.09 against a threshold of 0.37), so the share was 1/6 and the site had **not drifted**.
+Wind in Open-Meteo really is lower in 2024–2026 than in the training years; it is not a data
+error. A **controlled demo** (a smog-like shift: less sun, more cloud and humidity) drifts on
+5 of 6 inputs and triggers retraining (Figure Z).
+
+## 10. Retraining hook and promotion gate
+
+```
+drift on 3 consecutive days (7-day cooldown)  →  log "RETRAIN TRIGGERED" + reasons
+   →  training_flow: dvc repro train_baseline, train_tft, evaluate  (the existing DVC stages)
+   →  new version registered as @staging
+   →  promotion gate: test daylight MAE no worse than @production?
+        yes → @production moves to it, the old version becomes @previous (rollback target)
+        no  → @production unchanged, reason recorded
+```
+
+Retraining reuses the existing DVC training stages rather than a copy of the training code.
+Every run records **why** it was triggered and **what happened**: not triggered, trained,
+promoted or not, or the error. If the registry is unreachable, the error is recorded and the
+served model stays unchanged. The first `@production` model is chosen by a person, not by the
+gate. A `--dry-run` flag shows the trigger firing without training or touching the registry;
+the evidence logs were made with it.
+
+## 11. Monitoring outputs and runtime paths
+
+The results go to `reports/monitoring/` and the DagsHub bucket: `latest.json` (the newest run,
+read by the dashboard), `history.jsonl` (every run, used for the 3-day rule), and the drift
+report and summary for each site. The pipeline container mounts `data/`, `reports/`, `models/`
+and `dvc.lock`, so results and retrained models outlive the container; the paths and
+environment variables are listed in [monitoring_evidence.md](monitoring_evidence.md).
+
+## 12. Problems faced in D2
+
+- **Forecast hours stored as actuals.** The daily file kept the evening's *forecast* weather as
+  if it had happened. Fixed by keeping those hours in a separate file used only by the history.
+- **A permanent gap** (5–25 Nov) after missed runs, because each run looked back only 8 days.
+  Fixed by looking back as far as the oldest hole; 484 missing hours were filled.
+- **The registry's error for a missing alias** (DagsHub) can't be told apart from a real error,
+  so the gate reads the model's alias list instead of looking the alias up.
+- **The pipeline container could not run at all.** The package was installed in a way that made
+  every path point to the wrong folder, and the image had none of the DVC files that retraining
+  needs. Fixed in the pipeline image (Section 11).
+- **The same data, different hashes.** Parquet files record the pyarrow version that wrote them,
+  so DVC saw an identical rebuild as new data. pyarrow is now pinned.
+
+### Figures for the PDF (D2)
+- `evidence/drift_report.png`: *"Figure Y: Evidently drift report, 2026-12-04. Only wind speed
+  drifted (1 of 6 inputs), so no retraining."*
+- `evidence/drift_report_demo.png`: *"Figure Z: controlled drift demo (smog-like shift): 5 of 6
+  inputs drifted."*
+- `evidence/retrain_trigger_demo.log`: the `RETRAIN TRIGGERED` log lines, for a screenshot.
+- `monitoring_diagram.png`: the monitoring and retraining part of the architecture diagram.
