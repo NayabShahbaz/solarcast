@@ -14,8 +14,8 @@ stages:
       nfiles: 7
     - path: src/solarcast/data/pipeline.py
       hash: md5
-      md5: 37fef184aea9e4aeb3b0f943d059cd8f
-      size: 8503
+      md5: ad33a519cdc3864542d7c2e6d5137ee2
+      size: 9330
     - path: src/solarcast/data/stages.py
       hash: md5
       md5: 936a3ed4bb8a6f40cc370ec1e29e33b3
@@ -54,8 +54,8 @@ stages:
       size: 1990
     - path: src/solarcast/data/pipeline.py
       hash: md5
-      md5: 37fef184aea9e4aeb3b0f943d059cd8f
-      size: 8503
+      md5: ad33a519cdc3864542d7c2e6d5137ee2
+      size: 9330
     - path: src/solarcast/data/preprocess.py
       hash: md5
       md5: 327c918bc5400b23283975aa9ecfa8cd
