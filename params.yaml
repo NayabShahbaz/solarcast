@@ -62,8 +62,12 @@ promotion:
   max_relative_degradation: 0.0  # candidate must be <= current production MAE
 
 monitoring:
-  reference_window_days: 365     # reference = last N days of the training data
-  current_window_days: 14        # current = most recent N days of ingested inputs
+  current_window_days: 14        # current = most recent N days of ingested inputs; reference =
+                                 # training years, same dates +/- N days (monitoring/drift.py)
+  drift_threshold_quantile: 0.95 # per-column drift threshold = this quantile of the scores of
+  drift_threshold_floor: 0.1     # normal past windows (same season), never below the floor
+  calibration_offsets_days: [-14, -7, 0, 7, 14]  # past windows: same dates, shifted by these
+  calibration_min_windows: 5     # fewer usable past windows -> every column uses the floor
   drift_share_threshold: 0.5     # retrain if share of drifted columns exceeds this...
   drift_consecutive_runs: 3      # ...for this many consecutive daily runs (one odd week != retrain)
   retrain_cooldown_days: 7       # no automatic retrain within N days of the last one

@@ -10,6 +10,7 @@ from solarcast import schemas as S
 from solarcast.monitoring import drift
 
 SITE_ID = "test_site"
+AFTER_WINDOW = pd.Timestamp("2026-12-05", tz="UTC")  # run time after the last recent hour
 
 
 def _weather(ts: pd.DatetimeIndex) -> pd.DataFrame:
@@ -53,9 +54,9 @@ def setup(tmp_path, monkeypatch):
     monkeypatch.setattr(drift, "simulated_sites", lambda: [{"site_id": SITE_ID}])
     monkeypatch.setattr(drift.storage, "maybe_upload", lambda *a, **k: None)
 
-    def run(current: pd.DataFrame, simulate: bool = False) -> dict:
+    def run(current: pd.DataFrame, simulate: bool = False, now=AFTER_WINDOW) -> dict:
         current.to_parquet(recent_dir / f"{SITE_ID}.parquet", index=False)
-        return drift.run_for_all_sites(simulate_drift=simulate)
+        return drift.run_for_all_sites(simulate_drift=simulate, now=now)
 
     return run, recent
 
@@ -98,6 +99,15 @@ def test_summary_records_periods_and_decision(setup, tmp_path):
     assert cur["input"] == "recent_ingestion"
     assert cur["source"] == ["pv_model"] and cur["is_simulated"] == [True]
 
+    assert cur["future_rows_dropped"] == 0 and cur["hours_missing"] == 0
+
+    cal = site["calibration"]
+    assert cal["calibrated"] and cal["windows"] == 15  # 3 training years x 5 offsets
+    assert cal["years"] == [2020, 2021, 2022]
+    for col, v in site["columns"].items():
+        assert v["threshold"] == cal["columns"][col]["threshold"] >= 0.1
+        assert v["method"] == "wasserstein"  # forced: same test on small samples too
+
     dec = site["decision"]
     assert dec["rule"] == drift.DECISION_RULE and dec["threshold"] == 0.5
     assert set(site["columns"]) == set(drift.DRIFT_COLUMNS)
@@ -118,6 +128,52 @@ def test_night_rows_are_excluded(setup):
     assert site["current"]["rows_night_excluded"] == int(night.sum())
     assert site["current_rows"] == site["current"]["rows_daylight"] == int((~night).sum())
     assert site["reference"]["rows_night_excluded"] > 0
+
+
+def test_hours_after_run_time_are_left_out(setup):
+    run, recent = setup
+    cur = run(recent, now=pd.Timestamp("2026-12-04 10:30", tz="UTC"))["sites"][SITE_ID]["current"]
+    assert cur["future_rows_dropped"] == 9  # 10:00 (still running) ... 18:00
+    assert cur["to"].startswith("2026-12-04T09:00")
+
+
+def test_gaps_are_counted(setup):
+    run, recent = setup
+    gap = recent[S.TIMESTAMP].between("2026-11-25", "2026-11-26 23:00")
+    cur = run(recent[~gap])["sites"][SITE_ID]["current"]
+    assert cur["hours_missing"] == 48
+
+
+def _noisy(years, seed, cloud_shift=0.0):
+    """Weather with random day-to-day cloud: normal windows differ from each other."""
+    rng = np.random.default_rng(seed)
+    frames = []
+    for start, end in years:
+        df = _weather(pd.date_range(start, end, freq="h", tz="UTC"))
+        days = df[S.TIMESTAMP].dt.normalize()
+        daily = pd.Series(rng.uniform(0, 80, days.nunique()), index=days.unique())
+        cloud = (daily.reindex(days).to_numpy() + cloud_shift).clip(0, 100)
+        df[S.CLOUD_COVER] = cloud
+        df[S.GHI] = df[S.GHI] * (1 - cloud / 150)
+        df[S.GTI] = 1.2 * df[S.GHI]
+        frames.append(df)
+    return pd.concat(frames, ignore_index=True)
+
+
+def test_calibration_raises_thresholds_for_variable_weather():
+    train = _noisy([(f"{y}-10-01", f"{y}-12-31 23:00") for y in (2020, 2021, 2022)], seed=1)
+    current = drift._daylight(_noisy([("2026-11-21", "2026-12-04 23:00")], seed=2))
+    cal = drift.calibrate_thresholds(train, current)
+    assert cal["calibrated"]
+    # Random cloud makes two normal fortnights differ by more than Evidently's default 0.1
+    assert cal["columns"][S.CLOUD_COVER]["threshold"] > 0.1
+    assert cal["columns"][S.CLOUD_COVER]["normal_max"] >= cal["columns"][S.CLOUD_COVER]["threshold"]
+
+    ref = drift._daylight(drift.seasonal_reference(train, current))
+    normal = drift.normed_wasserstein(ref[S.CLOUD_COVER], current[S.CLOUD_COVER])
+    shifted = drift._daylight(_noisy([("2026-11-21", "2026-12-04 23:00")], seed=2, cloud_shift=40))
+    smog = drift.normed_wasserstein(ref[S.CLOUD_COVER], shifted[S.CLOUD_COVER])
+    assert smog > cal["columns"][S.CLOUD_COVER]["threshold"] > normal
 
 
 def test_daylight_filter_uses_ghi_threshold():

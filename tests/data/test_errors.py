@@ -42,6 +42,23 @@ def test_streak_broken_by_calm_day():
     assert not errors.should_retrain(_drift(0.9), history=history)["retrain"]
 
 
+def test_old_drifted_runs_are_not_consecutive():
+    # 2026-11-06 and today were both drifted, but weeks apart: not a streak
+    history = [_record(29, 0.9), _record(28, 0.8)]
+    d = errors.should_retrain(_drift(0.9), history=history)
+    assert not d["retrain"] and "streak 1/3" in d["notes"][0]
+
+
+def test_missing_day_breaks_streak():
+    history = [_record(3, 0.8), _record(2, 0.8)]  # nothing yesterday
+    assert "streak 1/3" in errors.should_retrain(_drift(0.9), history=history)["notes"][0]
+
+
+def test_latest_run_of_a_day_decides():
+    history = [_record(2, 0.8), _record(1, 0.1), _record(1, 0.8)]  # yesterday: calm, then drifted
+    assert errors.should_retrain(_drift(0.9), history=history)["retrain"]
+
+
 def test_demo_drift_triggers_immediately():
     assert errors.should_retrain(_drift(0.9, simulated=True), history=[])["retrain"]
 

@@ -135,12 +135,21 @@ cross-check. Mention big changes in the commit message.
   year. Late November is compared with late November, not with the whole year.
 - **Current = the latest 14 days** of `data/interim/recent/<site>.parquet` (Open-Meteo weather
   plus `pv_model` generation, `is_simulated=True`). Without a recent file it falls back to the
-  end of the test split and says so (`current.input`).
+  end of the test split and says so (`current.input`). Hours after the run time are left out
+  (the daily file also holds the rest of today from the forecast), and missing hours are
+  counted (`current.hours_missing`).
 - **Daylight only, on both sides** (GHI ≥ `night_ghi_threshold_wm2`). Night hours are all
   zero irradiance: they are never compared, so they cannot cause or hide drift. The summary
   counts how many were left out.
-- **Per column:** Evidently's test on the six weather inputs (normed Wasserstein distance
-  ≥ 0.1; K-S p-value < 0.05 for small samples).
+- **Per column:** Evidently's normed Wasserstein distance on each of the six weather inputs.
+  The column has drifted when its score is at or above **its own threshold**.
+- **Thresholds are calibrated from past years on every run.** The same score is computed for
+  normal past windows: the same dates in 2020–2023, also shifted by ±7 and ±14 days, each
+  compared with the same season in the *other* training years. A column's threshold is the
+  95th percentile of those normal scores (`drift_threshold_quantile`), never below 0.1
+  (`drift_threshold_floor`). So a column only counts as drifted when it differs more than
+  ordinary year-to-year weather does. With a flat 0.1, a week of normal 2023 weather already
+  counted as drift on every column.
 - **Drift decision for the run:** the site has drifted when the share of drifted columns is
   above `drift_share_threshold` (0.5). This is a signal, not a retrain (see below).
 
@@ -149,7 +158,7 @@ cross-check. Mention big changes in the commit message.
 | File | Contents |
 |---|---|
 | `drift_<site>.html` / `.json` | Evidently's report and its raw result |
-| `drift_<site>_summary.json` | `reference` (years, day-of-year range, from/to, rows, rows without nights, source), `current` (from/to, rows, source, `is_simulated`, demo shift on/off), per-column `columns`, and `decision` (`drifted`, `drift_share`, `threshold`, `rule`) |
+| `drift_<site>_summary.json` | `reference` (years, day-of-year range, from/to, rows, rows without nights, source), `current` (from/to, rows, missing and future hours, source, `is_simulated`, demo shift on/off), per-column `columns` (score, threshold, drifted), `calibration` (past windows used, each column's normal median/max and threshold), and `decision` (`drifted`, `drift_share`, `threshold`, `rule`) |
 | `latest.json` | the same per site under `drift.sites`, plus `drift.drift_detected`, forecast errors, the retrain `decision` and `training.status` |
 | `history.jsonl` | one `latest.json` record per run (the retrain rule reads it for streaks) |
 
@@ -160,8 +169,10 @@ it never counts towards a real streak.
 
 `monitoring/errors.should_retrain` returns `{"retrain", "reasons", "notes"}`:
 
-- **Data drift:** Evidently drift share > `drift_share_threshold` (0.5) for
-  `drift_consecutive_runs` (3) **consecutive daily runs**. One unusual week is not enough.
+- **Data drift:** Evidently drift share > `drift_share_threshold` (0.5) on
+  `drift_consecutive_runs` (3) **consecutive calendar days** (UTC), today included. One
+  unusual week is not enough. A day without a run, or a calm day, restarts the count, and
+  the latest run of a day decides for that day.
   The reference is the *same season* in 2020–2022, daylight hours only.
 - **Forecast error:** daylight MAE > `mae_threshold_kwh`. This stays off until the first
   production model sets a baseline.
