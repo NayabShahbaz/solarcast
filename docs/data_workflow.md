@@ -78,7 +78,7 @@ params (`params.yaml`) or inputs change. `dvc repro --force` rebuilds everything
 | Command | What it does | When |
 |---|---|---|
 | `python -m solarcast.flows.ingestion_flow --mode history` | runs `dvc repro validate` under Prefect | once, or when sites/dates change |
-| `python -m solarcast.flows.ingestion_flow --mode daily` | last ~8 days of weather + pseudo-actuals → `data/interim/recent/`; the checked 168 h for tomorrow's `/predict` → `data/interim/history/`; tomorrow's weather forecast → `data/interim/forecast_inputs/` | daily, 20:00 PKT |
+| `python -m solarcast.flows.ingestion_flow --mode daily` | the last 15 days of weather + pseudo-actuals (further back, up to 92 days, to fill any missing hours) → `data/interim/recent/`, measured hours only; the evening hours after the run, which exist only as a forecast → `data/interim/recent_forecast/`; the checked 168 h for tomorrow's `/predict` → `data/interim/history/`; tomorrow's weather forecast → `data/interim/forecast_inputs/` | daily, 20:00 PKT |
 | `python -m solarcast.data.history [--fetch] [--date YYYY-MM-DD]` | just the `/predict` history (no Prefect); `--fetch` runs the daily ingestion first | by hand / debugging |
 | `python -m solarcast.flows.retraining_flow` | Evidently drift + forecast errors → `reports/monitoring/latest.json` → retrain if triggered | daily, 20:30 PKT |
 | `python -m solarcast.flows.retraining_flow --demo-drift` | same, with a controlled smog-like shift: shows drift → retraining | demo |
