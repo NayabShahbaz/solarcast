@@ -24,7 +24,9 @@ data = [
     "dvc[s3]>=3.0",  # s3 = protocol for DagsHub storage, not AWS
     "prefect>=2.14",
     "evidently>=0.4",
-    "pyarrow>=14.0",
+    # Pinned: parquet files record the pyarrow version that wrote them, so a different version
+    # gives the same data a different DVC hash. mlflow 2.22.5 already needs pyarrow < 20.
+    "pyarrow>=19,<20",
     "openpyxl>=3.1",  # reads the real inverter Excel exports
 ]
 # Member 2 - models & experiment tracking
