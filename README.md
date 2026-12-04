@@ -80,7 +80,9 @@ dvc repro                                              # validate -> train basel
 ```
 
 `dvc repro` logs every training run to [MLflow on DagsHub](https://dagshub.com/NayabShahbaz/solarcast.mlflow);
-the main model is registered as `solarcast-tft`.
+the main model (Temporal Fusion Transformer) is registered as **`solarcast-tft`** in the MLflow
+Model Registry, with version 2 in **Staging** (alias `@staging`). The Linear Regression baseline is
+logged alongside it; test metrics are in `reports/eval.json`.
 
 ## Development setup (per member)
 
@@ -122,11 +124,23 @@ All parameters live in [`params.yaml`](params.yaml). Experiments are tracked on
 Data details: [docs/data_workflow.md](docs/data_workflow.md) and
 [docs/data_contract.md](docs/data_contract.md).
 
-Local stack (Prefect :4200, API :8000, dashboard :8501). MLflow is the shared DagsHub server
-from `.env`; a local MLflow (:5000) runs only with `--profile offline`:
+## Run the service with Docker
+
+One command starts the API (http://localhost:8000) and the dashboard (http://localhost:8501).
+It works from a fresh clone; `.env` is optional and only needed for the API to download the
+registered model from DagsHub MLflow.
+
 ```bash
-docker compose up --build
+docker compose up --build                       # API + dashboard
+docker compose --profile pipeline up --build    # ... plus Prefect (:4200) and the pipeline worker
+docker compose --profile offline up mlflow      # local MLflow (:5000), only when working offline
 ```
+
+- Images use CPU-only PyTorch. `docker/serve-constraints.txt` pins the model libraries to the
+  versions used in training, so the saved TFT loads exactly as trained.
+- No data, model files or secrets are copied into the images (`.dockerignore`). The model lives in
+  the `model_artifacts` volume (`MODEL_DIR=/app/artifacts`), logs in `api_logs` (`LOG_DIR=/app/logs`).
+- Both containers have health checks; `docker compose ps` shows `healthy` when they are ready.
 
 ## Team workflow
 - `main` is protected: no direct pushes. Changes go through a PR with green CI (`test`).

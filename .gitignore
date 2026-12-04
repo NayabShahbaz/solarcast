@@ -26,6 +26,8 @@ htmlcov/
 !/data/interim/.gitkeep
 models/*
 !models/.gitkeep
+artifacts/
+logs/
 mlruns/
 mlartifacts/
 lightning_logs/

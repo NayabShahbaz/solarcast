@@ -1,17 +1,43 @@
-# [Member 3] API image - CPU-only PyTorch. Build from repo root:
+# [Member 3] API image: FastAPI + the trained TFT on CPU.
 #   docker build -f docker/api.Dockerfile -t solarcast-api .
+#
+# No data, model files or secrets are baked in:
+#   - model artifacts are read from MODEL_DIR (/app/artifacts, a volume) or downloaded at startup
+#     from DagsHub MLflow using the MLFLOW_* variables passed at run time (see .env.example)
+#   - logs go to LOG_DIR (/app/logs, a volume) and to stdout
 FROM python:3.11-slim
 
-WORKDIR /app
-ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PORT=8000 \
+    MODEL_DIR=/app/artifacts \
+    LOG_DIR=/app/logs \
+    REPORTS_DIR=/app/reports
 
-COPY pyproject.toml README.md ./
+WORKDIR /app
+
+# 1) Dependencies first (cached layer): CPU-only PyTorch, pinned to the versions used in training.
+COPY pyproject.toml README.md docker/serve-constraints.txt ./
+RUN mkdir -p src/solarcast && touch src/solarcast/__init__.py \
+ && pip install --extra-index-url https://download.pytorch.org/whl/cpu \
+        -c serve-constraints.txt ".[api,serve]"
+
+# 2) Application code (changes often, cheap layer).
 COPY src ./src
 COPY params.yaml ./
 COPY configs ./configs
+RUN rm -rf build src/*.egg-info && pip install --no-deps --force-reinstall .
 
-RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch \
- && pip install --no-cache-dir ".[api]"
+# Run as a non-root user (uid 1000, which Hugging Face Spaces also uses).
+RUN useradd --create-home --uid 1000 app \
+ && mkdir -p "$MODEL_DIR" "$LOG_DIR" "$REPORTS_DIR" \
+ && chown -R app:app /app
+USER app
 
 EXPOSE 8000
-CMD ["uvicorn", "solarcast.api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+  CMD python -c "import os,urllib.request; urllib.request.urlopen('http://127.0.0.1:%s/health' % os.environ.get('PORT','8000'), timeout=4)"
+
+CMD ["sh", "-c", "exec uvicorn solarcast.api.main:app --host 0.0.0.0 --port ${PORT}"]

@@ -1,12 +1,70 @@
-# Local development stack.
-#   docker compose up --build                        API + dashboard + Prefect (MLflow = DagsHub, from .env)
-#   docker compose --profile pipeline up --build     ... plus the Prefect pipeline worker
-#   docker compose --profile offline up mlflow       local MLflow only, for working without internet
+# SolarCast local stack.
 #
-# MLflow is NOT run locally by default: the team shares DagsHub's hosted MLflow
-# (MLFLOW_TRACKING_URI etc. in .env). Offline mode: set MLFLOW_TRACKING_URI=http://localhost:5000
-# for scripts on your laptop, or http://mlflow:5000 for containers in this file.
+#   docker compose up --build                       API (:8000) + dashboard (:8501)
+#   docker compose --profile pipeline up --build    ... plus Prefect (:4200) and the pipeline worker (Member 1)
+#   docker compose --profile offline up mlflow      local MLflow (:5000), only for working without internet
+#
+# Works from a fresh clone: .env is optional. Copy .env.example to .env and fill in the DagsHub /
+# MLflow values when the API should download the registered model (Member 2's loader).
+#
+# Runtime folders (proposed by Member 3; confirm with Members 1 + 2):
+#   model artifacts  -> volume model_artifacts  mounted at /app/artifacts  (MODEL_DIR)
+#   API logs         -> volume api_logs         mounted at /app/logs       (LOG_DIR)
+#   monitoring       -> ./reports (host)        mounted at /app/reports    (REPORTS_DIR)
+
+x-env: &env
+  env_file:
+    - path: .env
+      required: false
+
 services:
+  api:
+    <<: *env
+    build: { context: ., dockerfile: docker/api.Dockerfile }
+    image: solarcast-api:local
+    environment:
+      MODEL_DIR: /app/artifacts
+      LOG_DIR: /app/logs
+      REPORTS_DIR: /app/reports
+    ports: ["8000:8000"]
+    volumes:
+      - model_artifacts:/app/artifacts
+      - api_logs:/app/logs
+      - ./reports:/app/reports:ro
+    restart: unless-stopped
+
+  dashboard:
+    <<: *env
+    build: { context: ., dockerfile: docker/dashboard.Dockerfile }
+    image: solarcast-dashboard:local
+    environment:
+      API_URL: http://api:8000
+      REPORTS_DIR: /app/reports
+    ports: ["8501:8501"]
+    volumes:
+      - ./reports:/app/reports:ro
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # ---- Member 1: orchestration (opt-in) -------------------------------------------------------
+  prefect:
+    image: prefecthq/prefect:3-latest
+    command: prefect server start --host 0.0.0.0
+    ports: ["4200:4200"]
+    profiles: ["pipeline"]
+
+  pipeline:
+    <<: *env
+    build: { context: ., dockerfile: docker/pipeline.Dockerfile }
+    environment:
+      PREFECT_API_URL: http://prefect:4200/api
+    volumes: ["./data:/app/data", "./reports:/app/reports"]
+    depends_on: [prefect]
+    profiles: ["pipeline"]
+
+  # ---- offline only ---------------------------------------------------------------------------
   mlflow:
     image: ghcr.io/mlflow/mlflow:latest
     command: mlflow server --host 0.0.0.0 --port 5000 --backend-store-uri sqlite:///mlflow/mlflow.db --default-artifact-root /mlflow/artifacts
@@ -14,33 +72,7 @@ services:
     volumes: ["mlflow_data:/mlflow"]
     profiles: ["offline"]
 
-  prefect:
-    image: prefecthq/prefect:3-latest
-    command: prefect server start --host 0.0.0.0
-    ports: ["4200:4200"]
-
-  api:
-    build: { context: ., dockerfile: docker/api.Dockerfile }
-    env_file: .env
-    ports: ["8000:8000"]
-
-  dashboard:
-    build: { context: ., dockerfile: docker/dashboard.Dockerfile }
-    env_file: .env
-    environment:
-      API_URL: http://api:8000
-    ports: ["8501:8501"]
-    volumes: ["./reports:/app/reports:ro"]
-    depends_on: [api]
-
-  pipeline:
-    build: { context: ., dockerfile: docker/pipeline.Dockerfile }
-    env_file: .env
-    environment:
-      PREFECT_API_URL: http://prefect:4200/api
-    volumes: ["./data:/app/data", "./reports:/app/reports"]
-    depends_on: [prefect]
-    profiles: ["pipeline"]
-
 volumes:
+  model_artifacts:
+  api_logs:
   mlflow_data:
