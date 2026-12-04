@@ -35,7 +35,11 @@ from solarcast.data import validate
 
 log = logging.getLogger(__name__)
 
-RECENT_DIR = INTERIM_DIR / "recent"
+RECENT_DIR = INTERIM_DIR / "recent"  # measured (analysed) hours only: drift + errors read it
+# The hours between the daily run and the forecast start (the evening, at night) exist only as
+# Open-Meteo forecasts. They are kept apart from the recent file so they are never taken for
+# actuals; the history window needs them, and the next run replaces them with analysed values.
+RECENT_FORECAST_DIR = INTERIM_DIR / "recent_forecast"
 HISTORY_DIR = INTERIM_DIR / "history"
 
 # Columns sent to the API: what the TFT reads (generation + the six weather inputs), plus the
@@ -167,17 +171,37 @@ def save(window: pd.DataFrame, request: dict, site_id: str,
     return {"history": parquet, "request": js}
 
 
+def with_forecast_hours(recent: pd.DataFrame, tail: pd.DataFrame | None
+                        ) -> tuple[pd.DataFrame, pd.Timestamp | None]:
+    """Measured hours plus the forecast hours that come after them.
+
+    Returns (rows, observed_until). A forecast hour is only used where no measured hour exists,
+    so a stale tail can never replace data. observed_until is the first forecast hour used.
+    """
+    if tail is None or tail.empty:
+        return recent, None
+    have = pd.DatetimeIndex(pd.to_datetime(recent[S.TIMESTAMP], utc=True))
+    extra = tail[~pd.to_datetime(tail[S.TIMESTAMP], utc=True).isin(have)]
+    if extra.empty:
+        return recent, None
+    rows = pd.concat([recent, extra], ignore_index=True)
+    return rows, pd.to_datetime(extra[S.TIMESTAMP], utc=True).min()
+
+
 def build_for_site(site: dict, forecast_date: date | str | None = None,
                    recent: pd.DataFrame | None = None,
                    observed_until: pd.Timestamp | None = None,
                    out_dir: Path | None = None) -> dict[str, Path]:
-    """Cut, check and save the history for one site. Reads the rolling recent file by default."""
+    """Cut, check and save the history for one site. Reads the rolling recent file by default,
+    plus the evening forecast hours the last daily run saved next to it."""
     forecast_date = forecast_date or default_forecast_date()
     if recent is None:
         path = RECENT_DIR / f"{site['site_id']}.parquet"
         if not path.exists():
             raise HistoryError(f"{path} not found: run the daily ingestion first (--fetch)")
-        recent = pd.read_parquet(path)
+        tail_path = RECENT_FORECAST_DIR / f"{site['site_id']}.parquet"
+        tail = pd.read_parquet(tail_path) if tail_path.exists() else None
+        recent, observed_until = with_forecast_hours(pd.read_parquet(path), tail)
     window = cut_window(recent, forecast_date)
     request = to_request(window, site, forecast_date, observed_until)
     paths = save(window, request, site["site_id"], forecast_date, out_dir)

@@ -6,7 +6,10 @@ Files produced:
   data/processed/hourly.parquet                          training dataset           -> DVC
   data/processed/metadata.json                           summary, pv_model k, params -> DVC
   data/interim/raw_daily/<site_id>_<date>.parquet        daily API pull             -> DagsHub daily/
-  data/interim/recent/<site_id>.parquet                  rolling weather + actuals  -> DagsHub daily/
+  data/interim/recent/<site_id>.parquet                  rolling weather + actuals, measured hours
+                                                         only (up to the run time) -> DagsHub daily/
+  data/interim/recent_forecast/<site_id>.parquet         the run time to tomorrow 00:00 PKT, from
+                                                         the weather forecast (history window only)
   data/interim/history/<site_id>_<fdate>.{parquet,json}  168 h for /predict (history.py) -> DagsHub daily/
   data/interim/forecast_inputs/<site_id>_<date>.parquet  next-day weather forecast   -> DagsHub daily/
                                                          (not a TFT input: the model uses calendar
@@ -152,50 +155,97 @@ def load_metadata() -> dict:
 
 
 # --------------------------------------------------------------------------- daily ingestion
+MAX_PAST_DAYS = 92  # the most Open-Meteo's forecast endpoint returns
+
+
+def min_past_days() -> int:
+    """Enough for the 168 h history (8 days) and the drift window (current_window_days + 1)."""
+    return max(8, int(params()["monitoring"]["current_window_days"]) + 1)
+
+
+def lookback_days(existing: pd.DataFrame | None, observed_until: pd.Timestamp) -> int:
+    """past_days for the daily pull: the minimum, or further back to fill missing hours.
+
+    Missing runs leave holes in the recent file. Asking for more past days fills every hole
+    that is within MAX_PAST_DAYS; older holes are logged and left alone.
+    """
+    minimum = min_past_days()
+    if existing is None or existing.empty:
+        return minimum
+    have = pd.DatetimeIndex(pd.to_datetime(existing[S.TIMESTAMP], utc=True))
+    reach = observed_until - pd.Timedelta(days=MAX_PAST_DAYS - 1)
+    if have.min() < reach and len(pd.date_range(have.min(), reach, freq="1h").difference(have)):
+        log.warning("recent file has holes older than %d days: they can't be filled",
+                    MAX_PAST_DAYS)
+    expected = pd.date_range(max(have.min(), reach), observed_until, freq="1h", inclusive="left")
+    missing = expected.difference(have)
+    if missing.empty:
+        return minimum
+    days = int(-(-(observed_until - missing.min()) // pd.Timedelta(days=1))) + 1  # ceil, +1
+    days = min(max(minimum, days), MAX_PAST_DAYS)
+    if days > minimum:
+        log.info("recent file is missing %d hours since %s: fetching %d past days",
+                 len(missing), f"{missing.min():%Y-%m-%d %H:%M}", days)
+    return days
+
+
 def ingest_daily(site: dict, today_local: pd.Timestamp | None = None,
-                 past_days: int = 8) -> dict[str, Path]:
+                 past_days: int | None = None) -> dict[str, Path]:
     """Daily run: recent weather + pseudo-actuals (rolling file) and tomorrow's forecast inputs.
 
     Uses Open-Meteo's forecast endpoint with past_days, which returns recent analysed weather
     for the past days and the forecast for the coming days in one consistent series.
+    past_days=None looks back far enough to fill any hole in the recent file (lookback_days).
     """
     from solarcast.data import history
 
     tz = params()["data"]["timezone"]
     now = today_local or pd.Timestamp.now(tz=tz)
     today = now.tz_convert(tz).normalize()
+    # Hours from here on haven't happened yet: their weather is a forecast, not an analysis.
+    observed_until = now.tz_convert("UTC").floor("h")
+    recent_path = RECENT_DIR / f"{site['site_id']}.parquet"
+    existing = pd.read_parquet(recent_path) if recent_path.exists() else None
+    if existing is not None:
+        # files written before measured and forecast hours were split may hold forecast hours
+        existing = existing[pd.to_datetime(existing[S.TIMESTAMP], utc=True) < observed_until]
+    if past_days is None:
+        past_days = lookback_days(existing, observed_until)
     raw = open_meteo.fetch_forecast(site, past_days=past_days, forecast_days=2)
     stamp = today.strftime("%Y-%m-%d")
     raw_path = _save(raw, INTERIM_DIR / "raw_daily" / f"{site['site_id']}_{stamp}.parquet")
 
     weather = preprocess.clean_weather(raw)
     # History runs up to the forecast start (tomorrow 00:00 PKT), as in the training windows.
-    # Hours after `now` (the evening, at night) use Open-Meteo's forecast; history.py records
-    # how many. The next daily run replaces them with analysed values.
     forecast_date = (today + pd.Timedelta(days=1)).date()
     cutoff = history.forecast_start(forecast_date)
-    observed = weather[weather[S.TIMESTAMP] < cutoff]
+    upto_cutoff = weather[weather[S.TIMESTAMP] < cutoff]
     forecast = open_meteo.next_day_window(weather, today)
     validate.validate_weather_input(forecast, expected_rows=params()["window"]["horizon_hours"])
 
     k = load_metadata()["pv_model_k"][site["site_id"]]
-    gen = pv_model.estimate_generation(observed, site, k)
-    recent = preprocess.align_weather_and_generation(
-        observed, preprocess.clean_generation(gen, site["panel_capacity_kw"]), site
+    gen = pv_model.estimate_generation(upto_cutoff, site, k)
+    rows = preprocess.align_weather_and_generation(
+        upto_cutoff, preprocess.clean_generation(gen, site["panel_capacity_kw"]), site
     )
-    recent = validate.validate_processed(recent)
+    rows = validate.validate_processed(rows)
 
-    recent_path = RECENT_DIR / f"{site['site_id']}.parquet"
-    if recent_path.exists():
-        recent = pd.concat([pd.read_parquet(recent_path), recent])
-        recent = recent.drop_duplicates([S.SITE_ID, S.TIMESTAMP], keep="last")
-        recent = recent.sort_values(S.TIMESTAMP).reset_index(drop=True)
+    # Split: hours before `now` are measured (analysed weather) and go into the rolling recent
+    # file that drift and forecast errors read. The hours after it (the evening, at night) are
+    # only a forecast: they go into recent_forecast/, which history.py uses for the window and
+    # counts in its provenance. The next daily run replaces them with analysed values.
+    is_measured = rows[S.TIMESTAMP] < observed_until
+    measured, tail = rows[is_measured], rows[~is_measured].reset_index(drop=True)
+    recent = measured if existing is None else pd.concat([existing, measured])
+    recent = recent.drop_duplicates([S.SITE_ID, S.TIMESTAMP], keep="last")
+    recent = recent.sort_values(S.TIMESTAMP).reset_index(drop=True)
     paths = {
         "recent": _save(recent, recent_path),
+        "recent_forecast": _save(tail, history.RECENT_FORECAST_DIR / f"{site['site_id']}.parquet"),
         "forecast_inputs": _save(forecast, FORECAST_DIR / f"{site['site_id']}_{stamp}.parquet"),
     }
-    observed_until = now.tz_convert("UTC").floor("h")
-    paths.update(history.build_for_site(site, forecast_date, recent=recent,
+    window_rows, _ = history.with_forecast_hours(recent, tail)
+    paths.update(history.build_for_site(site, forecast_date, recent=window_rows,
                                         observed_until=observed_until))
     for p in (raw_path, *paths.values()):
         storage.maybe_upload(p, storage.key("daily", f"{p.parent.name}/{p.name}"))

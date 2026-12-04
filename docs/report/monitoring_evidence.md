@@ -53,7 +53,10 @@ Real run on 2026-12-04, site `lahore_pvgis_01`:
   daylight (1525 night rows left out).
 - **Current:** 25 Nov 23:00 – 4 Dec 09:00 UTC. 203 rows, of which 88 are daylight; 9
   future hours dropped. 133 of the 336 window hours are missing, because the recent file
-  has a gap before 25 Nov (a known ingestion issue, see the handover notes).
+  had a gap before 25 Nov. *Fixed later the same day:* the daily run now looks back far
+  enough to fill holes and keeps forecast hours out of the recent file. Re-run with a full
+  window (20 Nov 11:00 – 4 Dec 10:00, 0 of 336 missing): again only wind drifted
+  (1.091 vs 0.366), share 0.17, so the same decision.
 
 | Column | Score | Threshold | Drifted |
 |---|---|---|---|
