@@ -119,7 +119,10 @@ Linux machines would see different file hashes for the same code.
   DagsHub bucket.
 - `retraining_flow` (20:30 PKT) runs **Evidently** drift reports. The current window is compared
   with the same season in the training years (±14 days, daylight hours only), so normal changes
-  between seasons do not count as drift.
+  between seasons do not count as drift. Each run records the reference period (training
+  years and day-of-year range), the current period, the row counts with nights left out, the
+  per-column scores and the decision: *drifted* when more than half of the six weather inputs
+  have drifted. The current data's source is recorded too (`pv_model`, simulated).
 
 Retraining is triggered only if drift lasts for **3 consecutive daily runs**, with a **7-day
 cooldown** between retrains. A trigger only starts training. Member 2's evaluation and promotion
@@ -130,7 +133,11 @@ gate decide whether the new model is deployed.
 - **Different hour conventions** between the APIs. Without the shifts in Section 2, the data
   would be misaligned by an hour and the dataset would be missing its last hour.
 - **False drift alarms.** Comparing against the whole year flagged normal seasonal weather as
-  drift. Comparing against the same season, and requiring the drift to persist, fixed this.
+  drift. Comparing against the same season, and requiring the drift to persist, reduced this.
+  It is still sensitive: a 9-day window of normal 2023 weather (held-out year, same source) also
+  scores as drifted against 2020–2022. On 2026-12-04, all six inputs drifted; wind speed moved
+  most (0.70 m/s now vs 1.80 in the reference). Recent weather comes from Open-Meteo's
+  forecast model and training weather from its ERA5 archive, which may explain part of this.
 - **Hashes differing between machines** because of CRLF vs LF line endings. Fixed by
   standardising on LF.
 

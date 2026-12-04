@@ -82,6 +82,7 @@ params (`params.yaml`) or inputs change. `dvc repro --force` rebuilds everything
 | `python -m solarcast.data.history [--fetch] [--date YYYY-MM-DD]` | just the `/predict` history (no Prefect); `--fetch` runs the daily ingestion first | by hand / debugging |
 | `python -m solarcast.flows.retraining_flow` | Evidently drift + forecast errors → `reports/monitoring/latest.json` → retrain if triggered | daily, 20:30 PKT |
 | `python -m solarcast.flows.retraining_flow --demo-drift` | same, with a controlled smog-like shift: shows drift → retraining | demo |
+| `python -m solarcast.monitoring.drift [--demo-drift]` | drift + errors + retrain decision → `reports/monitoring/` only. **Never trains** and never touches MLflow | by hand / evidence |
 | `python -m solarcast.flows.training_flow [--force]` | runs `dvc repro evaluate` (training stages); `--force` retrains even if nothing changed | on demand / triggered |
 | `python -m solarcast.flows.schedules` | serves the two daily deployments (needs `prefect server start`) | on the server |
 
@@ -126,6 +127,36 @@ and running `dvc pull` restores that exact data.
 cross-check. Mention big changes in the commit message.
 
 ## 6. How retraining is triggered
+
+### What the drift check compares
+
+- **Reference = training data, same season.** Rows up to `split.train_end` (2020–2022) whose
+  day of year is within ±`current_window_days` (14) of the current dates, in every training
+  year. Late November is compared with late November, not with the whole year.
+- **Current = the latest 14 days** of `data/interim/recent/<site>.parquet` (Open-Meteo weather
+  plus `pv_model` generation, `is_simulated=True`). Without a recent file it falls back to the
+  end of the test split and says so (`current.input`).
+- **Daylight only, on both sides** (GHI ≥ `night_ghi_threshold_wm2`). Night hours are all
+  zero irradiance: they are never compared, so they cannot cause or hide drift. The summary
+  counts how many were left out.
+- **Per column:** Evidently's test on the six weather inputs (normed Wasserstein distance
+  ≥ 0.1; K-S p-value < 0.05 for small samples).
+- **Drift decision for the run:** the site has drifted when the share of drifted columns is
+  above `drift_share_threshold` (0.5). This is a signal, not a retrain (see below).
+
+### What it writes (`reports/monitoring/`, also uploaded to the bucket's `monitoring/`)
+
+| File | Contents |
+|---|---|
+| `drift_<site>.html` / `.json` | Evidently's report and its raw result |
+| `drift_<site>_summary.json` | `reference` (years, day-of-year range, from/to, rows, rows without nights, source), `current` (from/to, rows, source, `is_simulated`, demo shift on/off), per-column `columns`, and `decision` (`drifted`, `drift_share`, `threshold`, `rule`) |
+| `latest.json` | the same per site under `drift.sites`, plus `drift.drift_detected`, forecast errors, the retrain `decision` and `training.status` |
+| `history.jsonl` | one `latest.json` record per run (the retrain rule reads it for streaks) |
+
+A `--demo-drift` run is marked `simulated_drift: true` and writes `drift_<site>_demo.*`, so
+it never counts towards a real streak.
+
+### When retraining is triggered
 
 `monitoring/errors.should_retrain` returns `{"retrain", "reasons", "notes"}`:
 
