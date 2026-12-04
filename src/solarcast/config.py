@@ -9,7 +9,10 @@ from pathlib import Path
 import yaml
 from dotenv import load_dotenv
 
-ROOT = Path(__file__).resolve().parents[2]
+# The repo root (data/, reports/, models/, params.yaml). Found from this file's location in a
+# checkout or editable install; a container that installs the package into site-packages sets
+# SOLARCAST_ROOT (e.g. /app) instead, or every path would point into site-packages.
+ROOT = Path(os.getenv("SOLARCAST_ROOT") or Path(__file__).resolve().parents[2])
 DATA_DIR = ROOT / "data"
 RAW_DIR = DATA_DIR / "raw"
 INTERIM_DIR = DATA_DIR / "interim"

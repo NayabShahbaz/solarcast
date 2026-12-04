@@ -128,8 +128,8 @@ stages:
       size: 3023
     - path: src/solarcast/config.py
       hash: md5
-      md5: 371bf45f7a9b338d4cd881a56fd976e0
-      size: 1108
+      md5: 321d660ea7d3236593f45b6c85a5cccb
+      size: 1417
     - path: src/solarcast/features
       hash: md5
       md5: 767907a7f341da8c640e0f3bd7b62c1d.dir
@@ -176,8 +176,8 @@ stages:
       size: 3023
     - path: src/solarcast/config.py
       hash: md5
-      md5: 371bf45f7a9b338d4cd881a56fd976e0
-      size: 1108
+      md5: 321d660ea7d3236593f45b6c85a5cccb
+      size: 1417
     - path: src/solarcast/features
       hash: md5
       md5: 767907a7f341da8c640e0f3bd7b62c1d.dir
@@ -245,8 +245,8 @@ stages:
       size: 3023
     - path: src/solarcast/config.py
       hash: md5
-      md5: 371bf45f7a9b338d4cd881a56fd976e0
-      size: 1108
+      md5: 321d660ea7d3236593f45b6c85a5cccb
+      size: 1417
     - path: src/solarcast/features
       hash: md5
       md5: 767907a7f341da8c640e0f3bd7b62c1d.dir
