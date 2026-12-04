@@ -73,8 +73,10 @@ those would need more simulated systems plus tilt/azimuth columns (a schema chan
 | File | Producer | Consumer |
 |---|---|---|
 | `data/processed/hourly.parquet` | ingestion (history) | Member 2 training |
-| `data/interim/recent/<site_id>.parquet` | ingestion (daily) | API history window (Member 3), monitoring |
-| `data/interim/forecast_inputs/<site_id>_<date>.parquet` | ingestion (daily) | API `/predict` future weather (Member 3) |
+| `data/interim/recent/<site_id>.parquet` | ingestion (daily) | monitoring (drift, forecast errors) |
+| `data/interim/history/<site_id>_<forecast_date>.{parquet,json}` | ingestion (daily), `history.py` | API `/predict` input (Member 2), see below |
+| `tests/fixtures/history_request_lahore_pvgis_01.json` | Member 1 (copy of one real daily run) | `/predict` tests (Member 2) |
+| `data/interim/forecast_inputs/<site_id>_<date>.parquet` | ingestion (daily) | not a model input (the TFT uses calendar features for the forecast day); kept for the dashboard/monitoring |
 | `data/interim/forecasts/<site_id>_<date>.parquet` | daily prediction / API (Member 3) | error monitoring (Member 1) |
 | `reports/monitoring/latest.json`, `history.jsonl`, `drift_<site>.html` | monitoring | dashboard (Member 3) |
 
@@ -83,6 +85,50 @@ One row per hour (24 per file). `timestamp` is the UTC start of the hour, the `*
 already scaled by the site's `panel_capacity_kw` (not per kW), and `model_version` is the value the
 API returns in `PredictResponse.model_version`. These match `HourlyForecast` in
 `src/solarcast/api/schemas.py`.
+
+## Inference history for `/predict` (D2)
+
+Built by `src/solarcast/data/history.py`, at the end of every daily ingestion run (20:00 PKT), or
+by hand: `python -m solarcast.data.history [--fetch] [--date YYYY-MM-DD]`.
+
+- **Window:** the 168 hours just before the forecast start. The forecast day is **tomorrow in
+  Lahore time**; its first hour is local midnight = **19:00 UTC** the day before (same as the
+  training windows in `train_tft.select_daily_windows`). So the history runs from 19:00 UTC eight
+  days before to 18:00 UTC the day before.
+- **Checks before writing:** exactly 168 hours, no missing hours, no duplicates, one site, then
+  the same Pandera contract as the training data (nulls, ranges, capacity, night = 0,
+  source/`is_simulated`). Any failure raises `HistoryError` naming the hours, and nothing is
+  written.
+- **Generation is simulated** (decided 2026-12-04): `source = pv_model`, `is_simulated = True`
+  (PV model on observed weather, scaled to PVGIS). The real rooftop stays offline test data.
+  **The API response and dashboard must label it as simulated, not measured.**
+- **Evening hours:** at 20:00 PKT the last 4 hours (night) come from Open-Meteo's forecast,
+  recorded as `provenance.weather_forecast_hours`. The next run replaces them with analysed values.
+
+JSON request body (`<site_id>_<forecast_date>.json`):
+
+```json
+{
+  "site": {"site_id": "lahore_pvgis_01", "panel_capacity_kw": 10.0},
+  "forecast_date": "2026-12-05",
+  "history": [
+    {"timestamp": "2026-11-27T19:00:00Z", "generation_kwh": 0.0, "ghi_wm2": 0.0, "gti_wm2": 0.0,
+     "temp_c": 14.3, "cloud_cover_pct": 0.0, "rel_humidity_pct": 84.0, "wind_speed_ms": 1.39,
+     "source": "pv_model", "is_simulated": true, "is_imputed": false},
+    "... 168 rows, oldest first ..."
+  ],
+  "provenance": {"forecast_start_utc": "2026-12-04T19:00:00Z", "hours": 168,
+                 "generation_source": "pv_model", "is_simulated": true,
+                 "weather_forecast_hours": 4, "note": "Generation is simulated ..."}
+}
+```
+
+**Open points for Members 2 + 3** (`src/solarcast/api/schemas.py` is still the D1 draft):
+- `HourlyRecord` has no **`gti_wm2`**, but the TFT reads it (`models/tft.py → PAST_WEATHER`).
+- `PredictRequest` requires 24 rows of **`future_weather`**; the D2 plan says the TFT uses no
+  future weather, so it should go (or become optional).
+- `generation_kwh` is optional there; the model needs it for every history hour.
+- Add `source` / `is_simulated` (or a flag in the response) so the UI can show "simulated".
 
 ## Real site: `lahore_home_01` (test data only)
 
