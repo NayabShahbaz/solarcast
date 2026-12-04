@@ -22,13 +22,15 @@ WORKDIR /app
 COPY pyproject.toml README.md docker/serve-constraints.txt ./
 RUN mkdir -p src/solarcast && touch src/solarcast/__init__.py \
  && pip install --extra-index-url https://download.pytorch.org/whl/cpu \
-        -c serve-constraints.txt ".[api,serve]"
+        -c serve-constraints.txt ".[api,serve]" \
+ && pip uninstall -y solarcast && rm -rf build src
 
-# 2) Application code (changes often, cheap layer).
+# 2) Application code (changes often, cheap layer). Editable install: the code runs from /app/src,
+#    so solarcast.config.ROOT is /app and params.yaml, configs/ and reports/ resolve correctly.
 COPY src ./src
 COPY params.yaml ./
 COPY configs ./configs
-RUN rm -rf build src/*.egg-info && pip install --no-deps --force-reinstall .
+RUN pip install --no-deps -e .
 
 # Run as a non-root user (uid 1000, which Hugging Face Spaces also uses).
 RUN useradd --create-home --uid 1000 app \
