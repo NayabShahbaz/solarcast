@@ -1,0 +1,12 @@
+ Container mlops_solarcast-prefect-1 Running 
+ Container mlops_solarcast-pipeline-run-25cf337433ea Creating 
+ Container mlops_solarcast-pipeline-run-25cf337433ea Created 
+pipeline: DAGSHUB_TOKEN not set - DVC pull/push and bucket uploads are off
+13:14:33.305 | INFO    | Flow run 'bulky-crab' - Beginning flow run 'bulky-crab' for flow 'solarcast-monitor-and-retrain'
+13:14:33.340 | INFO    | Flow run 'bulky-crab' - View at http://prefect:4200/runs/flow-run/91a4ed39-faf6-47cb-b65b-96f5fafca172
+13:14:48.079 | INFO    | Task run 'drift-report' - Finished in state Completed()
+13:14:48.086 | INFO    | Flow run 'bulky-crab' - drift lahore_pvgis_01: share 0.17 (threshold 0.5), drifted columns ['wind_speed_ms'] -> drifted=False
+13:14:48.105 | INFO    | Task run 'forecast-errors' - Finished in state Completed()
+13:14:48.118 | INFO    | Flow run 'bulky-crab' - retrain decision: {'retrain': False, 'reasons': [], 'notes': []}
+13:14:48.120 | INFO    | Flow run 'bulky-crab' - RETRAIN NOT TRIGGERED: no drift
+13:14:48.333 | INFO    | Flow run 'bulky-crab' - Finished in state Completed()

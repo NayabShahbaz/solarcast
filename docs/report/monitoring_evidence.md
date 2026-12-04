@@ -99,21 +99,40 @@ bucket's `monitoring/` when storage is configured.
 | `/app/data/interim/history/`, `forecast_inputs/` | write | `/predict` history and tomorrow's weather | yes (`./data`) |
 | `/app/data/interim/forecasts/<site>_<YYYY-MM-DD>.parquet` | read | forecast errors: **the API must write this** | the API service has no volume |
 | `/app/reports/monitoring/` | write | monitoring output; the dashboard reads `./reports` read-only | yes (`./reports`) |
-| `/app/models/` | write | retraining output | **no** |
+| `/app/models/`, `/app/dvc.lock` | write | retraining output and its DVC record | yes (`./models`, `./dvc.lock`) |
+| `/app/.dvc/cache` | read/write | lets DVC check the mounted data and models against `dvc.lock` | yes (`./.dvc/cache`) |
 
-### Gaps to fix before retraining can run in the container
+### The pipeline image (fixed and tested on 2026-12-04)
 
-1. **`./models` is not mounted.** Training writes `models/`; without a volume, the trained
-   files are lost when the container stops. (The registered model in MLflow is not lost.)
-2. **`training_flow` runs `dvc repro`, which needs `dvc.yaml`, `dvc.lock`, `.dvc/` and a git
-   repo.** The pipeline image copies none of them. Options: mount the repo, or copy them and
-   `git init` in the image. Until then, monitoring works in Docker, but a triggered retrain
-   fails (use `--dry-run`, or retrain outside Docker).
-3. **Forecast log.** The API does not yet write
+The first version of the image couldn't run any flow: the package was installed into
+site-packages, so every path pointed there, and it had none of the DVC files that retraining
+needs. Now:
+- `SOLARCAST_ROOT=/app` makes the code use the project folder;
+- the image carries `dvc.yaml`, `dvc.lock`, `.dvc/config`, `.dvcignore` and
+  `requirements-models.txt` (a training dependency), and DVC runs without git (`core.no_scm`);
+- versions are pinned to the trained models' (torch 2.5.1, lightning 2.5.0, mlflow 2.22.5,
+  …) and installed with `uv`;
+- `docker/pipeline-entrypoint.sh` gives DVC the DagsHub token from `.env` at start-up (never
+  stored in the image) and runs `dvc pull` if the dataset is missing.
+
+Tested with the compose Prefect server: inside the container `dvc status` says "up to date";
+daily ingestion completed; the drift check logged `RETRAIN TRIGGERED` for the demo
+([evidence/docker_retrain_trigger_demo.log](evidence/docker_retrain_trigger_demo.log)) and
+`RETRAIN NOT TRIGGERED` on real data
+([evidence/docker_retrain_check_real.log](evidence/docker_retrain_check_real.log)).
+
+```bash
+docker compose --profile pipeline up --build        # Prefect server + the two daily schedules
+docker compose --profile pipeline run --rm pipeline python -m solarcast.flows.retraining_flow --demo-drift --dry-run
+```
+
+### Still open
+
+1. **Forecast log.** The API does not yet write
    `data/interim/forecasts/<site>_<date>.parquet` (columns `timestamp`, `p10_kwh`, `p50_kwh`,
    `p90_kwh`, `model_version`). It needs a volume the pipeline can read, for example
    `./data/interim/forecasts` mounted into both services.
-4. **No `@production` model yet.** The API serves `MODEL_ALIAS=production`, so it has
+2. **No `@production` model yet.** The API serves `MODEL_ALIAS=production`, so it has
    nothing to load until the first model is promoted by hand (Member 2/3's choice; in
    `eval.json` the baseline, MAE 0.4566, beats the TFT, MAE 0.4665).
 
@@ -133,5 +152,5 @@ Without `DAGSHUB_*`, monitoring still runs and keeps its files local only
 (`storage not configured`).
 
 **Question for Member 3:** what volume and log configuration do the API and pipeline
-containers use? Point 3 above depends on it, and so does where the container logs (the
+containers use? Point 1 above depends on it, and so does where the container logs (the
 `RETRAIN TRIGGERED` lines) end up.

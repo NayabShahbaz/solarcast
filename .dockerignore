@@ -10,3 +10,10 @@ reports
 .env
 **/__pycache__
 **/.pytest_cache
+
+# secrets, DVC cache and local Claude worktrees (which hold copies of .env and data)
+.dvc/config.local
+.dvc/cache
+.dvc/tmp
+.claude
+**/.env
