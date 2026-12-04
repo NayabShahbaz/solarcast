@@ -82,6 +82,7 @@ params (`params.yaml`) or inputs change. `dvc repro --force` rebuilds everything
 | `python -m solarcast.data.history [--fetch] [--date YYYY-MM-DD]` | just the `/predict` history (no Prefect); `--fetch` runs the daily ingestion first | by hand / debugging |
 | `python -m solarcast.flows.retraining_flow` | Evidently drift + forecast errors → `reports/monitoring/latest.json` → retrain if triggered | daily, 20:30 PKT |
 | `python -m solarcast.flows.retraining_flow --demo-drift` | same, with a controlled smog-like shift: shows drift → retraining | demo |
+| `python -m solarcast.flows.retraining_flow --dry-run` | decides and logs `RETRAIN TRIGGERED` / `NOT TRIGGERED`, but never trains or touches the registry | testing / evidence |
 | `python -m solarcast.monitoring.drift [--demo-drift]` | drift + errors + retrain decision → `reports/monitoring/` only. **Never trains** and never touches MLflow | by hand / evidence |
 | `python -m solarcast.flows.training_flow [--force]` | runs `dvc repro evaluate` (training stages); `--force` retrains even if nothing changed | on demand / triggered |
 | `python -m solarcast.flows.schedules` | serves the two daily deployments (needs `prefect server start`) | on the server |
@@ -181,8 +182,33 @@ it never counts towards a real streak.
 - **The trigger only starts training.** Member 2's evaluation and the promotion gate decide
   whether the new model is deployed.
 
-Until Member 2's `train()` exists, a triggered run logs `training.status = "pending_member2"`
-and still completes.
+The flow logs `RETRAIN TRIGGERED: <reasons>` or `RETRAIN NOT TRIGGERED: <notes>` on every
+run, and `training.status` in `latest.json` is one of `not_triggered`, `dry_run`, `trained`
+or `pending_member2` (training could not run; the flow still completes).
+
+### The promotion gate (`models/promote.py`)
+
+Registry labels for `solarcast-tft`: `@staging` is every newly trained version (set by
+`train_tft.py`), `@production` is the version the API loads (`MODEL_ALIAS=production`), and
+`@previous` is the one it replaced (rollback = point `@production` back at it).
+
+After a triggered retrain, the candidate becomes `@production` (stage Production) only if
+its `test_daylight_mae_kwh` (logged by `evaluate.py`) is **no worse than production's**,
+within `promotion.max_relative_degradation` (0.0: equal is allowed, worse is not). Otherwise
+`@production` is left alone and the reason goes into `training.promotion`. If the gate itself
+fails (registry down, metric missing), the error is recorded in `training.promotion.error`
+and production stays unchanged; the run does not crash.
+
+**The first `@production` is chosen by a person, not by the gate.** With no production model
+the gate returns `first_promotion_needed: true` and promotes nothing.
+
+```bash
+python -m solarcast.models.promote --run-id <id>           # compare only, changes nothing
+python -m solarcast.models.promote --run-id <id> --apply   # promote if the gate passes
+python -m solarcast.models.promote --run-id <id> --first   # first @production (by hand)
+python -m solarcast.flows.retraining_flow --demo-drift --dry-run
+    # shows the trigger firing; never trains or touches the registry
+```
 
 ## 7. Diagnosing a failed run
 
