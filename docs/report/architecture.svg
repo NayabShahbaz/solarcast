@@ -1,0 +1,155 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 760" font-family="Segoe UI, Arial, sans-serif">
+  <title>SolarCast architecture (D2)</title>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#444"/>
+    </marker>
+    <style>
+      .band{fill:#f7f7f7;stroke:#d0d0d0}
+      .bt{font-size:15px;font-weight:700;fill:#333}
+      .box{fill:#fff;stroke:#555;stroke-width:1.4;rx:8}
+      .data{fill:#e8f1fb;stroke:#3b78c2}
+      .ml{fill:#fdf0e3;stroke:#d9822b}
+      .ops{fill:#eaf6ee;stroke:#2e8b57}
+      .mon{fill:#f5ecfa;stroke:#8a4fb5}
+      .cloud{fill:#fff8d6;stroke:#c9a400;stroke-width:1.6}
+      .t{font-size:14px;font-weight:600;fill:#222;text-anchor:middle}
+      .s{font-size:11.5px;fill:#444;text-anchor:middle}
+      .l{font-size:11px;fill:#333}
+      .ar{stroke:#444;stroke-width:1.6;fill:none;marker-end:url(#a)}
+      .dash{stroke-dasharray:5 4}
+    </style>
+  </defs>
+
+  <!-- bands -->
+  <rect class="band" x="10" y="10" width="1260" height="235" rx="10"/>
+  <text class="bt" x="24" y="34">1 · Data and training (Members 1 + 2)</text>
+  <rect class="band" x="10" y="258" width="1260" height="250" rx="10"/>
+  <text class="bt" x="24" y="282">2 · Delivery and serving (Member 3)</text>
+  <rect class="band" x="10" y="521" width="1260" height="229" rx="10"/>
+  <text class="bt" x="24" y="545">3 · Monitoring and retraining (Members 1 + 2 + 3)</text>
+
+  <!-- row 1 -->
+  <rect class="box data" x="30" y="70" width="200" height="110"/>
+  <text class="t" x="130" y="98">Source data</text>
+  <text class="s" x="130" y="120">Open-Meteo weather</text>
+  <text class="s" x="130" y="136">PVGIS simulated generation</text>
+  <text class="s" x="130" y="152">NASA POWER (cross-check)</text>
+  <text class="s" x="130" y="168">inverter exports (test only)</text>
+
+  <rect class="box data" x="275" y="70" width="200" height="110"/>
+  <text class="t" x="375" y="98">Ingest + validate</text>
+  <text class="s" x="375" y="120">Prefect flows</text>
+  <text class="s" x="375" y="136">Pandera checks</text>
+  <text class="s" x="375" y="152">(bad data stops the pipeline)</text>
+
+  <rect class="box data" x="520" y="70" width="200" height="110"/>
+  <text class="t" x="620" y="98">DVC storage</text>
+  <text class="s" x="620" y="120">DagsHub remote</text>
+  <text class="s" x="620" y="136">raw + processed data,</text>
+  <text class="s" x="620" y="152">models, tag data-v1</text>
+
+  <rect class="box ml" x="765" y="70" width="210" height="110"/>
+  <text class="t" x="870" y="98">Training pipeline</text>
+  <text class="s" x="870" y="120">dvc repro (dvc.yaml stages)</text>
+  <text class="s" x="870" y="136">baselines + TFT, evaluate</text>
+  <text class="s" x="870" y="152">reports/eval.json</text>
+  <text class="s" x="870" y="168">promotion gate</text>
+
+  <rect class="box ml" x="1020" y="70" width="230" height="110"/>
+  <text class="t" x="1135" y="98">MLflow on DagsHub</text>
+  <text class="s" x="1135" y="120">runs, metrics, artifacts</text>
+  <text class="s" x="1135" y="136">Model Registry:</text>
+  <text class="s" x="1135" y="152">solarcast-tft @production (v2)</text>
+
+  <path class="ar" d="M230,125 H273"/>
+  <path class="ar" d="M475,125 H518"/>
+  <path class="ar" d="M720,125 H763"/>
+  <path class="ar" d="M975,125 H1018"/>
+  <text class="l" x="981" y="117">log +</text>
+  <text class="l" x="981" y="143">register</text>
+
+  <!-- row 2 -->
+  <rect class="box ops" x="30" y="320" width="200" height="110"/>
+  <text class="t" x="130" y="348">GitHub repository</text>
+  <text class="s" x="130" y="370">code, tests, Dockerfiles,</text>
+  <text class="s" x="130" y="386">compose, dvc.yaml</text>
+  <text class="s" x="130" y="402">(public)</text>
+
+  <rect class="box ops" x="275" y="320" width="200" height="110"/>
+  <text class="t" x="375" y="348">GitHub Actions: CI</text>
+  <text class="s" x="375" y="370">every push and PR:</text>
+  <text class="s" x="375" y="386">ruff · pytest</text>
+  <text class="s" x="375" y="402">build API + website images</text>
+
+  <rect class="box ops" x="520" y="320" width="200" height="110"/>
+  <text class="t" x="620" y="348">GitHub Actions: CD</text>
+  <text class="s" x="620" y="370">main only, after CI passes:</text>
+  <text class="s" x="620" y="386">push images, deploy,</text>
+  <text class="s" x="620" y="402">smoke-test the live API</text>
+
+  <rect class="box ops" x="765" y="320" width="210" height="110"/>
+  <text class="t" x="870" y="348">Image registry</text>
+  <text class="s" x="870" y="370">GitHub Container Registry</text>
+  <text class="s" x="870" y="386">solarcast-api:&lt;sha&gt;</text>
+  <text class="s" x="870" y="402">solarcast-dashboard:&lt;sha&gt;</text>
+  <text class="s" x="870" y="418">(the Spaces run these images)</text>
+
+  <rect class="box cloud" x="1010" y="296" width="250" height="200"/>
+  <text class="t" x="1135" y="318">Hugging Face Spaces (cloud)</text>
+  <rect class="box" x="1030" y="330" width="210" height="70"/>
+  <text class="t" x="1135" y="352">API container</text>
+  <text class="s" x="1135" y="370">FastAPI · CPU PyTorch TFT</text>
+  <text class="s" x="1135" y="386">/health · /model-info · /predict</text>
+  <rect class="box" x="1030" y="414" width="210" height="70"/>
+  <text class="t" x="1135" y="436">Website container</text>
+  <text class="s" x="1135" y="454">Streamlit, calls the API</text>
+  <text class="s" x="1135" y="470">(same images run locally in Docker)</text>
+  <path class="ar" d="M1135,414 V402"/>
+
+  <path class="ar" d="M230,375 H273"/>
+  <text class="l" x="233" y="367">push</text>
+  <path class="ar" d="M475,375 H518"/>
+  <path class="ar" d="M720,375 H763"/>
+  <path class="ar" d="M975,375 H1008"/>
+
+  <!-- serving pulls the model -->
+  <path class="ar dash" d="M1250,330 V250 H1250 V182"/>
+  <text class="l" x="1242" y="236" text-anchor="end">model download at startup</text>
+
+  <!-- row 3 -->
+  <rect class="box mon" x="30" y="580" width="200" height="120"/>
+  <text class="t" x="130" y="606">People</text>
+  <text class="s" x="130" y="628">open the website, enter</text>
+  <text class="s" x="130" y="644">system size, get tomorrow's</text>
+  <text class="s" x="130" y="660">hourly forecast + range</text>
+
+  <rect class="box mon" x="275" y="580" width="200" height="120"/>
+  <text class="t" x="375" y="606">Service logs + forecast log</text>
+  <text class="s" x="375" y="628">JSON line per request: id,</text>
+  <text class="s" x="375" y="644">model version, duration,</text>
+  <text class="s" x="375" y="660">status, error category;</text>
+  <text class="s" x="375" y="676">forecasts saved as parquet</text>
+
+  <rect class="box mon" x="520" y="580" width="200" height="120"/>
+  <text class="t" x="620" y="606">Evidently monitoring</text>
+  <text class="s" x="620" y="628">input drift vs training data</text>
+  <text class="s" x="620" y="644">(night zeros ignored)</text>
+  <text class="s" x="620" y="660">forecast errors vs actuals</text>
+
+  <rect class="box mon" x="765" y="580" width="210" height="120"/>
+  <text class="t" x="870" y="606">Retraining hook</text>
+  <text class="s" x="870" y="628">Prefect retraining flow:</text>
+  <text class="s" x="870" y="644">drift → record trigger →</text>
+  <text class="s" x="870" y="660">run dvc repro → promote only</text>
+  <text class="s" x="870" y="676">if better</text>
+
+  <path class="ar" d="M30,640 H18 V514 H1060 V486"/>
+  <text class="l" x="262" y="508">people use the website in a browser</text>
+  <path class="ar" d="M1135,496 V560 H375 V578"/>
+  <text class="l" x="760" y="554">every request</text>
+  <path class="ar" d="M475,640 H518"/>
+  <path class="ar" d="M720,640 H763"/>
+  <path class="ar dash" d="M975,640 H995 V200 H870 V182"/>
+  <text class="l" x="1000" y="610">triggers training</text>
+</svg>
