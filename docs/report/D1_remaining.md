@@ -121,7 +121,7 @@ Steps:
 - [ ] "Reproduce" section works copy-paste on a **fresh clone**:
   `uv pip install -e ".[data,api,dev,train]"`, `.env` setup, `python scripts/configure_dvc_remote.py`,
   `dvc pull`, `dvc repro`.
-- [ ] Mention the registered model (`solarcast-tft`, Staging) once Member 2 has it.
+- [x] Mention the registered model (`solarcast-tft`, Staging) once Member 2 has it.
 - [x] Add the CI badge:
   `![CI](https://github.com/NayabShahbaz/solarcast/actions/workflows/ci.yml/badge.svg)`
 - [x] Remove anything that's out of date (placeholders, "TODO", AWS bits that no longer apply

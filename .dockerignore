@@ -1,15 +1,22 @@
+# Keep images small and free of data, model files and secrets.
 .git
+.github
 .venv
 venv
+**/__pycache__
+**/.pytest_cache
+.ruff_cache
+
+# data, models, experiment outputs (DVC / MLflow manage these)
 data
+models
+artifacts
+logs
 mlruns
 mlartifacts
 lightning_logs
 notebooks
 reports
-.env
-**/__pycache__
-**/.pytest_cache
 
 # secrets, DVC cache and local Claude worktrees (which hold copies of .env and data)
 .dvc/config.local
