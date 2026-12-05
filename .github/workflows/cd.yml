@@ -1,23 +1,99 @@
-# [Member 3] CD: evaluation gate -> build CPU image -> push to ECR -> deploy to EC2.
-# Disabled until AWS is set up: add repo secrets AWS_ROLE_ARN / AWS_REGION / ECR_REPOSITORY / EC2_HOST.
+# [Member 3] CD: publish the tested images and deploy them to Hugging Face Spaces.
+#
+# Runs only after CI succeeds for a push to main (or by hand, e.g. to roll back to an older tag).
+#   1. publish: build the API and website images and push them to GitHub Container Registry,
+#      tagged with the commit SHA (and "latest").
+#   2. deploy:  point the two Hugging Face Spaces at that exact image tag (scripts/deploy_hf.py),
+#      then smoke-test the live API: /health, a real /predict and an invalid request.
+#
+# One-time setup (repo admin): see infra/huggingface/README.md
+#   secrets:   HF_TOKEN, DAGSHUB_USER, DAGSHUB_TOKEN
+#   variable:  HF_SPACE_OWNER   (deploy is skipped while it is empty)
 name: CD
 
 on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
-  # push:
-  #   branches: [main]
+    inputs:
+      tag:
+        description: "Image tag (commit SHA) to redeploy. Empty = build and deploy the current main."
+        required: false
+        default: ""
+
+concurrency:
+  group: cd
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
 
 jobs:
-  build-and-push:
+  publish:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.tag == '') ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success'
+       && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
-    permissions:
-      id-token: write
-      contents: read
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+    strategy:
+      matrix:
+        image: [api, dashboard]
     steps:
       - uses: actions/checkout@v4
-      # TODO: evaluation gate (python -m solarcast.models.promote ...) before building
-      # - uses: aws-actions/configure-aws-credentials@v4
-      # - uses: aws-actions/amazon-ecr-login@v2
-      # - run: docker build -f docker/api.Dockerfile -t $ECR_URI:${{ github.sha }} . && docker push ...
-      # - run: ssh to EC2 and run scripts/deploy_ec2.sh ${{ github.sha }}
-      - run: echo "CD not configured yet"
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - id: meta
+        run: |
+          echo "registry=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
+          echo "tag=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push ${{ matrix.image }}
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/${{ matrix.image }}.Dockerfile
+          push: true
+          tags: |
+            ${{ steps.meta.outputs.registry }}/solarcast-${{ matrix.image }}:${{ steps.meta.outputs.tag }}
+            ${{ steps.meta.outputs.registry }}/solarcast-${{ matrix.image }}:latest
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+
+  deploy:
+    needs: publish
+    if: >-
+      !cancelled() && vars.HF_SPACE_OWNER != '' &&
+      (needs.publish.result == 'success' || inputs.tag != '')
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ inputs.tag || needs.publish.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install "huggingface_hub>=0.25" requests
+      - name: Point the Spaces at the published image
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          MLFLOW_TRACKING_USERNAME: ${{ secrets.DAGSHUB_USER }}
+          MLFLOW_TRACKING_PASSWORD: ${{ secrets.DAGSHUB_TOKEN }}
+        run: >-
+          python scripts/deploy_hf.py --owner "${{ vars.HF_SPACE_OWNER }}" --tag "$TAG"
+          --registry "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}" --wait 1500
+      - name: Smoke-test the live API (health, real forecast, invalid request)
+        run: |
+          URL=$(python -c "import sys; sys.path.insert(0, 'scripts'); from deploy_hf import space_url; print(space_url('${{ vars.HF_SPACE_OWNER }}', 'solarcast-api'))")
+          echo "Live API: $URL"
+          python scripts/smoke_test.py "$URL" --wait 1200
