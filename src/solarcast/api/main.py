@@ -7,7 +7,13 @@ Until the real TFT is ready, /predict returns a TEMPORARY forecast so the dashbo
 from fastapi import FastAPI
 
 from solarcast import __version__
-from solarcast.api.schemas import HourlyForecast, PredictRequest, PredictResponse
+from solarcast.api.schemas import (
+    HourlyForecast,
+    PredictRequest,
+    PredictResponse,
+    forecast_timestamps,
+    is_simulated,
+)
 
 app = FastAPI(title="SolarCast API", version=__version__)
 
@@ -26,9 +32,11 @@ def model_info() -> dict:
 
 @app.post("/predict", response_model=PredictResponse)
 def predict(req: PredictRequest) -> PredictResponse:
-    # TODO(Member 3): replace with solarcast.models.predict.predict(...) once Member 2 delivers it.
+    # TODO(Member 2, D2): replace with solarcast.models.predict.predict(...) - the 24 forecast hours
+    # are forecast_timestamps(req) (local midnight to midnight); no future weather is used.
     forecasts = [
-        HourlyForecast(timestamp=w.timestamp, p10_kwh=0.0, p50_kwh=0.0, p90_kwh=0.0)
-        for w in req.future_weather
+        HourlyForecast(timestamp=ts, p10_kwh=0.0, p50_kwh=0.0, p90_kwh=0.0)
+        for ts in forecast_timestamps(req)
     ]
-    return PredictResponse(site_id=req.site.site_id, model_version=MODEL_VERSION, forecasts=forecasts)
+    return PredictResponse(site_id=req.site.site_id, model_version=MODEL_VERSION,
+                           simulated=is_simulated(req.site), forecasts=forecasts)

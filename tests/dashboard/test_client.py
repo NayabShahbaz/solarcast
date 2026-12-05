@@ -31,9 +31,12 @@ def test_demo_history_is_168_contiguous_hours_ending_before_forecast():
 def test_request_is_valid_for_the_api():
     body = client.build_request("lahore_pvgis_01", 10, client.demo_history(10, START))
     PredictRequest.model_validate(body)
+    assert "future_weather" not in body
     r = TestClient(app).post("/predict", json=body)
-    assert r.status_code == 200
+    assert r.status_code == 200, r.text
+    assert r.json()["simulated"] is True
     fc = client.forecast_frame(r.json())
+    assert fc["local_time"].iloc[0].hour == 0
     assert len(fc) == 24
     assert str(fc["local_time"].dt.tz) == client.LOCAL_TZ
 

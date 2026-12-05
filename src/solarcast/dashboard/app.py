@@ -103,6 +103,9 @@ with tab_fc:
         if str(version).startswith("placeholder"):
             st.warning("The API is serving a **placeholder** model (all zeros) until the "
                        "trained TFT is connected.")
+        if resp.get("simulated", True):
+            st.info("Based on **simulated** generation history: this is not measured household "
+                    "output.")
         day = fc["local_time"].iloc[0].strftime("%a %d %b %Y")
         peak = fc.loc[fc["p50_kwh"].idxmax()]
 

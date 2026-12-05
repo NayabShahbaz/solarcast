@@ -9,7 +9,7 @@ from __future__ import annotations
 import io
 import json
 import math
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pandas as pd
@@ -17,9 +17,10 @@ import requests
 
 LOCAL_TZ = "Asia/Karachi"
 HISTORY_HOURS = 168
-HISTORY_COLUMNS = ["timestamp", "generation_kwh", "ghi_wm2", "temp_c", "cloud_cover_pct",
-                   "rel_humidity_pct", "wind_speed_ms"]
-REQUIRED_COLUMNS = ["timestamp", "generation_kwh", "ghi_wm2", "temp_c", "cloud_cover_pct"]
+# Every column is required for every hour (D2 API contract, api/schemas.py).
+HISTORY_COLUMNS = ["timestamp", "generation_kwh", "ghi_wm2", "gti_wm2", "temp_c",
+                   "cloud_cover_pct", "rel_humidity_pct", "wind_speed_ms"]
+REQUIRED_COLUMNS = HISTORY_COLUMNS
 
 
 class ApiError(RuntimeError):
@@ -55,6 +56,7 @@ def demo_history(capacity_kw: float, forecast_start: pd.Timestamp) -> pd.DataFra
         "timestamp": idx,
         "generation_kwh": [round(0.75 * capacity_kw * s, 3) for s in sun],
         "ghi_wm2": [round(850 * s, 1) for s in sun],
+        "gti_wm2": [round(950 * s, 1) for s in sun],
         "temp_c": [round(18 + 8 * s, 1) for s in sun],
         "cloud_cover_pct": [10.0] * HISTORY_HOURS,
         "rel_humidity_pct": [55.0] * HISTORY_HOURS,
@@ -78,24 +80,17 @@ def parse_history_upload(name: str, data: bytes) -> pd.DataFrame:
     df = df.sort_values("timestamp").tail(HISTORY_HOURS).reset_index(drop=True)
     if len(df) < HISTORY_HOURS:
         raise ValueError(f"need {HISTORY_HOURS} hourly rows, got {len(df)}")
-    return df[[c for c in HISTORY_COLUMNS if c in df.columns]]
+    return df[HISTORY_COLUMNS]
 
 
 def build_request(site_id: str, capacity_kw: float, history: pd.DataFrame) -> dict:
-    """Request body for POST /predict.
-
-    `future_weather` is sent only because the current API schema still requires it; the agreed
-    D2 contract keeps future weather OUT of the model, so these rows carry no information
-    (timestamps of the forecast day, zero weather). Drop it once api/schemas.py removes the field.
-    """
-    hist = history.copy()
+    """Request body for POST /predict: site + the 168 history hours (no future weather; the API
+    checks they are consecutive and end at 23:00 Lahore time)."""
+    hist = history[HISTORY_COLUMNS].copy()
     hist["timestamp"] = pd.to_datetime(hist["timestamp"], utc=True)
-    start = hist["timestamp"].max() + pd.Timedelta(hours=1)
     records = json.loads(hist.to_json(orient="records", date_format="iso"))
-    future = [{"timestamp": (start + timedelta(hours=i)).isoformat(), "ghi_wm2": 0.0,
-               "temp_c": 0.0, "cloud_cover_pct": 0.0} for i in range(24)]
     return {"site": {"site_id": site_id, "panel_capacity_kw": float(capacity_kw)},
-            "history": records, "future_weather": future}
+            "history": records}
 
 
 # ---------------------------------------------------------------------------- API
