@@ -131,6 +131,22 @@ All parameters live in [`params.yaml`](params.yaml). Experiments are tracked on
 Data details: [docs/data_workflow.md](docs/data_workflow.md) and
 [docs/data_contract.md](docs/data_contract.md).
 
+## Getting the model artifacts
+
+Model files are never in git, the ZIP or the Docker images. There are two ways to get them:
+
+1. **Automatic (default).** Put a DagsHub user and token with read access in `.env`
+   (`DAGSHUB_USER`, `DAGSHUB_TOKEN`). At start-up the API resolves
+   `models:/solarcast-tft@production` (version 2, run `01505375cdb648d7ba27943b8678008f`) on
+   [DagsHub MLflow](https://dagshub.com/NayabShahbaz/solarcast.mlflow) and downloads
+   `checkpoint/model.ckpt` and `checkpoint/dataset_parameters.pt` into `models/serving/`
+   (the `model_artifacts` volume in Docker).
+2. **Prepared folder (offline).** Set `MODEL_ARTIFACT_DIR` to a folder holding `model.ckpt`,
+   `dataset_parameters.pt` and `run.json`. `dvc pull` also restores the training outputs under
+   `models/`.
+
+Details: [docs/serving_workflow.md](docs/serving_workflow.md).
+
 ## Run the service with Docker
 
 One command starts the API (http://localhost:8000) and the dashboard (http://localhost:8501).

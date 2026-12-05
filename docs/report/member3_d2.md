@@ -86,6 +86,9 @@ Two more tabs:
   comparison method.
 - **System check.** Is the service online, which model version is served, did the latest weather
   check find unusual changes, and was a model update requested? This is the monitoring summary.
+  It reads Member 1's newest daily check from the team's DagsHub bucket and uses the same rule:
+  a site has drifted only when more than half of its inputs drift
+  (`website_system_check.jpg`).
 
 The website calls the real API. If the API is down it says so in plain words and disables the
 button.

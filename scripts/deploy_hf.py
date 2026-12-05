@@ -45,7 +45,6 @@ def space_files(kind: str, owner: str, registry: str, tag: str) -> dict[str, str
     readme = (
         "---\n"
         f"title: {title}\n"
-        "emoji: ☀️\n"
         "colorFrom: yellow\n"
         "colorTo: red\n"
         "sdk: docker\n"
