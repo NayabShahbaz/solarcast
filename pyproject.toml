@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "solarcast"
 version = "0.1.0"
-description = "Day-ahead hourly rooftop solar forecasting for Lahore - MLOps pipeline (DagsHub + AWS)"
+description = "Day-ahead hourly rooftop solar forecasting for Lahore - MLOps pipeline (DagsHub + Hugging Face Spaces)"
 requires-python = ">=3.10,<3.13"
 dependencies = [
     "pandas>=2.2,<3",  # pandas 3 not yet supported by pytorch-forecasting (Member 2)
@@ -37,6 +37,7 @@ train = [
     "lightning>=2.1",
     "pytorch-forecasting>=1.0",
     "chronos-forecasting>=1.2",
+    "transformers>=4.48,<5",  # 5.x needs torch>=2.6; the model is trained on torch 2.5.1
     "mlflow>=2.9,<4",  # DagsHub hosted MLflow supports 3.x; recheck before allowing 4.x
 ]
 # Member 3 - API & dashboard

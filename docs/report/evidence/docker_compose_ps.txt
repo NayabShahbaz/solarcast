@@ -1,0 +1,5 @@
+﻿PS> docker compose up --build -d   # fresh clone of izza-space @ 8117201
+PS> docker compose ps
+NAME                          IMAGE                       STATUS                        PORTS
+solarcast_clean-api-1         solarcast-api:local         Up About a minute (healthy)   0.0.0.0:8000->8000/tcp, [::]:8000->8000/tcp
+solarcast_clean-dashboard-1   solarcast-dashboard:local   Up 45 seconds (healthy)       0.0.0.0:8501->8501/tcp, [::]:8501->8501/tcp

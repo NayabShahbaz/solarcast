@@ -16,7 +16,9 @@ mlruns
 mlartifacts
 lightning_logs
 notebooks
-reports
+# reports: only the small evaluation summary goes in (the website's "How accurate is it?" tab)
+reports/*
+!reports/eval.json
 
 # secrets, DVC cache and local Claude worktrees (which hold copies of .env and data)
 .dvc/config.local

@@ -22,6 +22,9 @@ RUN mkdir -p src/solarcast && touch src/solarcast/__init__.py \
 COPY src ./src
 COPY params.yaml ./
 COPY configs ./configs
+# Only reports/eval.json passes .dockerignore: the accuracy tab works in the cloud too. Locally,
+# docker-compose mounts ./reports over this folder, which adds the monitoring summary.
+COPY reports ./reports
 RUN pip install --no-deps -e .
 
 RUN useradd --create-home --uid 1000 app \

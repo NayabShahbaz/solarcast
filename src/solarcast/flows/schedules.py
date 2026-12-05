@@ -1,4 +1,4 @@
-"""[Member 1] Serves the scheduled Prefect deployments. Keep this process running (on EC2 later).
+"""[Member 1] Serves the scheduled Prefect deployments. Keep this process running (the pipeline container in docker-compose.yml).
 
   daily-ingestion   20:00 PKT (15:00 UTC): recent weather + actuals, tomorrow's forecast inputs
   daily-monitoring  20:30 PKT (15:30 UTC): drift + errors -> retrain if triggered

@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SolarCast: Deliverable 2</title>
+<style>
+  @page { size: A4; margin: 13mm 14mm; }
+  * { box-sizing: border-box; }
+  body { font: 9.6pt/1.38 "Segoe UI", Arial, sans-serif; color: #1d1d1d; margin: 0; }
+  h1 { font-size: 19pt; margin: 0 0 1mm; }
+  h2 { font-size: 12.5pt; margin: 4mm 0 1.5mm; padding-bottom: 1mm; border-bottom: 1.5px solid #d9822b; }
+  h3 { font-size: 10.4pt; margin: 2.6mm 0 1mm; }
+  p { margin: 0 0 1.6mm; }
+  ul { margin: 0 0 1.6mm; padding-left: 5mm; }
+  li { margin: 0 0 .5mm; }
+  code { font: 8.6pt Consolas, monospace; background: #f3f3f3; padding: 0 2px; border-radius: 2px; }
+  pre { font: 8pt/1.35 Consolas, monospace; background: #f5f5f5; border: 1px solid #e0e0e0; padding: 2mm 3mm; margin: 0 0 2mm; white-space: pre-wrap; }
+  table { border-collapse: collapse; width: 100%; margin: 0 0 2mm; font-size: 9pt; }
+  th, td { border: 1px solid #d6d6d6; padding: 1mm 1.6mm; text-align: left; vertical-align: top; }
+  th { background: #f4f4f4; }
+  figure { margin: 0 0 2.4mm; text-align: center; }
+  figure img { max-width: 100%; border: 1px solid #ddd; }
+  figcaption { font-size: 8.4pt; color: #555; margin-top: .8mm; }
+  .sub { color: #555; margin-bottom: 2mm; }
+  .page { page-break-after: always; }
+  .page:last-child { page-break-after: auto; }
+  .two { display: flex; gap: 4mm; align-items: flex-start; }
+  .two > * { flex: 1; min-width: 0; }
+  .todo { background: #fff6d6; border: 1px dashed #c9a400; padding: 1.5mm 2.5mm; }
+  a { color: #1a5fb4; text-decoration: none; }
+</style>
+</head>
+<body>
+
+<!-- ============================ PAGE 1 ============================ -->
+<section class="page">
+  <h1>SolarCast: day-ahead rooftop solar forecasts for Lahore</h1>
+  <p class="sub">MLOps, Deliverable 2 (Phase 2): serving, containers, CI/CD, cloud deployment and monitoring ·
+    BCS-7A · Nayab Shahbaz (23L-3008), Samiha Hamid (23L-1018), Izza Fatima (23L-0565)</p>
+
+  <table>
+    <tr><th style="width:24%">GitHub (public)</th><td><a href="https://github.com/NayabShahbaz/solarcast">github.com/NayabShahbaz/solarcast</a></td></tr>
+    <tr><th>DagsHub (data, DVC)</th><td><a href="https://dagshub.com/NayabShahbaz/solarcast">dagshub.com/NayabShahbaz/solarcast</a></td></tr>
+    <tr><th>MLflow (runs, registry)</th><td><a href="https://dagshub.com/NayabShahbaz/solarcast.mlflow">dagshub.com/NayabShahbaz/solarcast.mlflow</a> · model <code>solarcast-tft</code> v2 = <code>@production</code></td></tr>
+    <tr><th>Live website</th><td class="todo">https://&lt;HF_SPACE_OWNER&gt;-solarcast-web.hf.space <i>(added after the first deployment)</i></td></tr>
+    <tr><th>Live API</th><td class="todo">https://&lt;HF_SPACE_OWNER&gt;-solarcast-api.hf.space · <code>/health</code>, <code>/model-info</code>, <code>POST /predict</code></td></tr>
+  </table>
+
+  <h2>1. What the system does</h2>
+  <p>Households with net-metered rooftop solar want to know <b>how much they will generate tomorrow, hour by
+    hour</b>, so they can plan heavy loads around it. SolarCast takes the last 7 days (168 hours) of weather and
+    generation and returns 24 hourly forecasts in kWh with a likely range (p10 / p50 / p90). The model works per
+    kW of installed capacity, so one model serves any system size. In D2 the Phase 1 model became a running,
+    tested, deployed and monitored service.</p>
+
+  <h2>2. Architecture</h2>
+  <figure>
+    <img src="architecture.png" alt="SolarCast architecture diagram">
+    <figcaption>Figure 1: Architecture. (1) Data is ingested, validated and versioned with DVC on DagsHub; training
+      logs to MLflow and registers the model. (2) GitHub Actions tests and builds the images, publishes them to
+      GitHub Container Registry and deploys the same images to Hugging Face Spaces. (3) Every request is logged,
+      Evidently checks for drift, and the retraining hook retrains and promotes only a better model.</figcaption>
+  </figure>
+
+  <table>
+    <tr><th style="width:17%">Member</th><th>D2 responsibility</th></tr>
+    <tr><td>1 · Nayab</td><td>Inference-ready 168-hour history, Evidently drift monitoring, retraining hook and promotion gate, pipeline container</td></tr>
+    <tr><td>2 · Samiha</td><td>Model loading from the registry, <code>predict()</code>, FastAPI endpoints, structured service logs, forecast log, first <code>@production</code></td></tr>
+    <tr><td>3 · Izza</td><td>API and website containers, compose stack, website, CI/CD, Hugging Face deployment, diagram, report, submission</td></tr>
+  </table>
+</section>
+
+<!-- ============================ PAGE 2 ============================ -->
+<section class="page">
+  <h2>3. Data and inference history (Member 1)</h2>
+  <ul>
+    <li><b>Fresh-environment check:</b> a new clone and virtual environment, then <code>dvc pull</code>,
+      <code>pytest</code> and <code>dvc repro validate</code>, rebuilt the dataset in 203 s, identical to tag
+      <code>data-v1</code>.</li>
+    <li><b>History for the API:</b> the daily ingestion (20:00 PKT) fetches recent Open-Meteo weather, simulates
+      generation with the PV model and writes the <code>/predict</code> request body. The window must have 168
+      contiguous hours and pass the same Pandera checks as the training data, or the run stops and names the missing
+      hours. Simulated rows are labelled <code>is_simulated = true</code>.</li>
+  </ul>
+
+  <h2>4. Model serving and API (Member 2)</h2>
+  <ul>
+    <li>At start-up the API resolves <code>models:/solarcast-tft@production</code> on DagsHub MLflow (version 2),
+      downloads the checkpoint and the fitted preprocessing, and loads them once on CPU. Requests never refit
+      anything.</li>
+    <li><code>POST /predict</code>: site, forecast date and 168 hours of history in; 24 UTC hourly p10/p50/p90
+      forecasts in kWh, the model version and provenance out. Invalid requests (wrong length, bad capacity, unknown
+      site) get <b>HTTP 422</b>. <code>/health</code> returns 503 until the model has loaded.</li>
+    <li>Every request writes one JSON log line: request id, model version, duration, status, error category.
+      Every forecast is saved to <code>data/interim/forecasts/</code> for forecast-error monitoring.</li>
+    <li><b>Model choice:</b> on the test year the simple baseline (daylight MAE 0.457 kWh) was slightly better
+      than the TFT (0.467 kWh). The TFT is served because it gives a likely range (p10–p90). The promotion gate
+      replaces it only with a model that is no worse.</li>
+  </ul>
+  <figure>
+    <img src="mlflow_registry_production.png" alt="MLflow registry with solarcast-tft production alias">
+    <figcaption>Figure 2: MLflow Model Registry on DagsHub: <code>solarcast-tft</code> version 2 holds the
+      <code>@production</code> alias that the API serves.</figcaption>
+  </figure>
+  <div class="two">
+    <figure>
+      <img src="api_prediction_local.png" alt="API prediction response">
+      <figcaption>Figure 3: <code>/predict</code> response: 24 hourly forecasts with p10/p50/p90 and model
+        version 2.</figcaption>
+    </figure>
+    <div>
+      <h3>Tests</h3>
+      <p>119 tests pass (<code>pytest</code>): data checks, preprocessing, model and real-checkpoint smoke tests,
+        promotion gate, API (24 ordered forecasts, rejected inputs, model-load failure), the website against the
+        real FastAPI app, and the deployment scripts.</p>
+      <h3>Request and response contract</h3>
+      <pre>{ "site": {"site_id": "lahore_pvgis_01",
+           "panel_capacity_kw": 10},
+  "forecast_date": "2026-12-05",
+  "history": [ 168 hourly rows ],
+  "provenance": {...} }
+→ { "site_id": ..., "model_version": "2",
+    "forecasts": [ 24 × {timestamp,
+       p10_kwh, p50_kwh, p90_kwh} ] }</pre>
+    </div>
+  </div>
+</section>
+
+<!-- ============================ PAGE 3 ============================ -->
+<section class="page">
+  <h2>5. Containers, CI/CD and deployment (Member 3)</h2>
+  <div class="two">
+    <div>
+      <h3>Containers</h3>
+      <ul>
+        <li>API image: <code>python:3.11-slim</code> with CPU-only PyTorch, pinned to the training versions. The
+          website image runs Streamlit. Both run as a non-root user and have health checks.</li>
+        <li><b>No data, models or secrets in the images</b> (<code>.dockerignore</code>). The API downloads the
+          model at start-up with the DagsHub login from environment variables.</li>
+        <li>Volumes: <code>model_artifacts</code> (model cache), <code>api_logs</code> (service logs),
+          <code>./data/interim</code> (forecast log for monitoring).</li>
+        <li><code>docker compose up --build</code> works from a <b>fresh clone</b> (Figures 4–6).</li>
+      </ul>
+    </div>
+    <div>
+      <h3>CI/CD (GitHub Actions)</h3>
+<pre>push / PR  ─► CI: ruff ─► pytest ─► build images
+main, CI ok ─► CD: push images to GHCR (:&lt;sha&gt;)
+            ─► point both Spaces at them
+            ─► wait ─► smoke-test the live API</pre>
+      <ul>
+        <li><b>Branch control:</b> pull requests only test and build. CD runs only after CI passes on
+          <code>main</code>, which is protected.</li>
+        <li><b>Credentials:</b> <code>HF_TOKEN</code>, <code>DAGSHUB_USER</code> and <code>DAGSHUB_TOKEN</code>
+          are GitHub secrets.</li>
+        <li><b>Hosting:</b> two Hugging Face Docker Spaces (2 vCPU, 16 GB RAM). Each Space's Dockerfile is just
+          <code>FROM</code> the tested image, so the cloud runs exactly what CI built.</li>
+        <li><b>Rollback:</b> rerun CD with an older SHA.</li>
+      </ul>
+    </div>
+  </div>
+  <figure>
+    <img src="docker_compose_ps.jpg" alt="docker compose ps" style="width:64%">
+    <figcaption>Figure 4: <code>docker compose ps</code> on a fresh clone: API and website containers
+      <i>healthy</i>.</figcaption>
+  </figure>
+  <div class="two">
+    <figure>
+      <img src="smoke_test_docker.jpg" alt="smoke test output">
+      <figcaption>Figure 5: <code>scripts/smoke_test.py</code>: health, a real 24-hour forecast, and an invalid
+        request rejected with 422. CD runs the same test on the live API.</figcaption>
+    </figure>
+    <figure>
+      <img src="api_service_logs_docker.jpg" alt="API service logs">
+      <figcaption>Figure 6: Service logs for one valid request (200, 821 ms, model v2) and one invalid request
+        (422, <code>validation_error</code>).</figcaption>
+    </figure>
+  </div>
+  <div class="two">
+    <figure style="flex:0 0 33%">
+      <img src="website_forecast_docker.jpg" alt="SolarCast website forecast">
+      <figcaption>Figure 7: The website in plain language: enter the system size, press one button, read
+        tomorrow's total, likely range, sunniest hour and hourly chart.</figcaption>
+    </figure>
+    <div>
+      <h3>Website</h3>
+      <p>Built for a homeowner, not a data scientist. It calls the real API and has three tabs:</p>
+      <ul>
+        <li><b>Tomorrow's forecast:</b> a one-sentence answer, three key numbers, a chart with a shaded likely
+          range, and an hourly table with CSV download.</li>
+        <li><b>How accurate is it?</b> Test-set error for the model and a simple comparison method.</li>
+        <li><b>System check:</b> monitoring summary. Is the service online, which model version is served, did
+          the weather change unusually, and was retraining requested?</li>
+      </ul>
+      <p>If the service is down, the page says so plainly and disables the button.</p>
+      <div class="todo">Screenshots to add after the first deployment: the green CI/CD run, the live website and
+        <code>/predict</code> output, and the Space logs.</div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================ PAGE 4 ============================ -->
+<section class="page">
+  <h2>6. Monitoring and retraining (Members 1, 2 and 3)</h2>
+  <div class="two">
+    <figure style="flex:0 0 50%">
+      <img src="evidence/drift_report.png" alt="Evidently drift report">
+      <figcaption>Figure 8: Evidently drift report, 2026-12-04. Only wind speed drifted (1 of 6 inputs), so no
+        retraining.</figcaption>
+    </figure>
+    <div>
+      <ul>
+        <li><b>Service health:</b> each request's latency, status and error category is logged as JSON (Figure 6).
+          In the cloud these lines appear in the Space's <i>Logs</i> tab. The website's <i>System check</i> tab
+          shows the latest monitoring result.</li>
+        <li><b>Data drift:</b> every day the last 14 days of weather are compared with the same season in the
+          training years. Only daylight hours count, each input has a threshold calibrated on past years, and a
+          site drifts when more than half of its inputs drift.</li>
+        <li><b>Retraining hook:</b> drift on 3 consecutive days (7-day cooldown) runs the existing DVC training
+          stages. The new version is registered as <code>@staging</code> and replaces <code>@production</code>
+          only if its test error is no worse. The old version becomes <code>@previous</code> for rollback.</li>
+        <li><b>Result:</b> the real check found no drift. A controlled smog-like demo drifted on 5 of 6 inputs
+          and triggered retraining.</li>
+      </ul>
+<pre>drift lahore_pvgis_01: share 0.83 (threshold 0.5),
+  drifted ['cloud_cover_pct','ghi_wm2','gti_wm2',
+           'rel_humidity_pct','wind_speed_ms']
+WARNING RETRAIN TRIGGERED: lahore_pvgis_01:
+  controlled demo drift, share 0.83 &gt; 0.5
+WARNING dry run: training and the promotion gate
+  are skipped</pre>
+      <p style="font-size:8.4pt;color:#555">Figure 9: Retraining hook log (demo run).</p>
+    </div>
+  </div>
+
+  <h2>7. Problems faced and how we solved them</h2>
+  <ul>
+    <li><b>Forecast hours stored as measurements:</b> the daily file kept the evening's forecast weather as if it
+      had happened. These hours now go to a separate file.</li>
+    <li><b>Package installed in the wrong place:</b> the containers' installed package pointed every path to the
+      wrong folder. Fixed by installing the code in editable mode inside the image.</li>
+    <li><b>Root-owned volumes:</b> the non-root API couldn't write its logs. The folders are now created and owned
+      in the image.</li>
+    <li><b>Contract drift:</b> the website kept sending requests without <code>forecast_date</code> after the API
+      changed. A test now runs the website against the real FastAPI app.</li>
+    <li><b>Same data, new hashes:</b> parquet files record their pyarrow version, so DVC saw new data. pyarrow is
+      now pinned.</li>
+    <li><b>Slow dependency resolution:</b> pip backtracked for 10+ minutes. We now use uv, and
+      <code>requirements.txt</code> is pinned.</li>
+    <li><b>Cloud choice:</b> moved from the planned AWS EC2 to Hugging Face Spaces: free, enough memory for CPU
+      PyTorch, and runs our published image directly.</li>
+  </ul>
+
+  <h2>8. Reproduce it</h2>
+<pre>git clone https://github.com/NayabShahbaz/solarcast.git &amp;&amp; cd solarcast
+cp .env.example .env                       # add a DagsHub user + token (read access)
+docker compose up --build                  # API :8000 + website :8501
+python scripts/smoke_test.py http://localhost:8000
+# training pipeline:  uv pip install -e ".[data,train,dev]" &amp;&amp; dvc pull &amp;&amp; dvc repro</pre>
+  <p>Model files are not in the repository or the images. The API downloads <code>solarcast-tft@production</code>
+    from DagsHub MLflow at start-up, and <code>dvc pull</code> fetches data and checkpoints.</p>
+</section>
+
+</body>
+</html>
