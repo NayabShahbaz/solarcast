@@ -41,3 +41,4 @@ reports/monitoring/*
 Thumbs.db
 .vscode/
 .idea/
+/logs/

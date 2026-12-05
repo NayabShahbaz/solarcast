@@ -1,0 +1,26 @@
+[
+  {
+    "event": "http_request",
+    "timestamp": "2026-12-05T08:47:51.045880+00:00",
+    "request_id": "69dc012e572b4d92b9c46774c01c1dcd",
+    "method": "POST",
+    "path": "/predict",
+    "status_code": 200,
+    "duration_ms": 174.72,
+    "success": true,
+    "error_category": null,
+    "model_version": "2"
+  },
+  {
+    "event": "http_request",
+    "timestamp": "2026-12-05T08:47:51.073632+00:00",
+    "request_id": "9d0f5528afe64b65ad9d44a11a6a921a",
+    "method": "POST",
+    "path": "/predict",
+    "status_code": 422,
+    "duration_ms": 3.78,
+    "success": false,
+    "error_category": "validation_error",
+    "model_version": "2"
+  }
+]
