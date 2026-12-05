@@ -39,6 +39,12 @@ def _status(api_url: str) -> tuple[dict | None, str | None]:
         return None, str(e)
 
 
+@st.cache_data(ttl=600, show_spinner=False)
+def _shared_data_check() -> dict | None:
+    """Member 1's newest data check from DagsHub, fetched at most every 10 minutes."""
+    return client.fetch_shared_monitoring()
+
+
 info, problem = _status(API_URL)
 ready = info is not None
 
@@ -168,15 +174,24 @@ with tab_check:
     st.write("**Forecast service:** " + ("online ✅" if ready else "not available right now ⚠️"))
     if ready:
         st.write(f"**Forecast model version:** {info.get('model_version')}")
-    mon = client.monitoring_summary(client.read_json(REPORTS_DIR / "monitoring" / "latest.json"))
+    mon = client.monitoring_summary(client.newest_report(
+        client.read_json(REPORTS_DIR / "monitoring" / "latest.json"), _shared_data_check()))
     if mon is None:
-        st.info("No automatic data check has been run yet.")
+        st.info("The result of the daily data check isn't available right now.")
     else:
         when = (mon["run_at"] or "unknown").replace("T", " ")[:16]
-        changed = any(s["drifted_columns"] for s in mon["sites"].values())
+        changed = any(s["drifted"] for s in mon["sites"].values())
+        moved = client.changed_inputs_text(mon)
         st.write(f"**Last automatic data check:** {when} (UTC)")
-        st.write("**Has the incoming weather data changed unusually?** "
-                 + ("Yes ⚠️" if changed else "No ✅"))
+        st.caption("Every day the system compares the latest weather with the same time of year "
+                   "in the data the model learned from.")
+        answer = "Yes ⚠️" if changed else "No ✅"
+        if moved and not changed:
+            verb = "were" if " and " in moved else "was"
+            answer += f" (only {moved} {verb} a bit different, which is not enough to matter)"
+        elif moved:
+            answer += f" ({moved} changed)"
+        st.write("**Has the incoming weather data changed unusually?** " + answer)
         st.write("**Does the model need retraining?** "
                  + ("Yes, an update was requested ⚠️" if mon["retrain"] else "No ✅"))
         with st.expander("Details for the team"):

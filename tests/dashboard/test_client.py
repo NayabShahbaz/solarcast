@@ -147,6 +147,7 @@ def test_website_loads_when_the_service_is_down(monkeypatch):
     from streamlit.testing.v1 import AppTest
 
     monkeypatch.setenv("API_URL", "http://127.0.0.1:9")  # nothing listens here
+    monkeypatch.setattr(client, "fetch_shared_monitoring", lambda: None)  # no network in tests
     at = AppTest.from_file("../../src/solarcast/dashboard/app.py", default_timeout=30).run()
     assert not at.exception
     assert any("isn't available" in w.value for w in at.warning)
@@ -163,10 +164,12 @@ def test_website_shows_accuracy_and_data_check_in_plain_words(monkeypatch, tmp_p
         {"baselines": {"mae_kwh": 0.4566}, "tft": {"mae_kwh": 0.4665}}))
     (tmp_path / "monitoring" / "latest.json").write_text(json.dumps({
         "run_at": "2026-12-04T15:30:00+00:00",
-        "drift": {"sites": {"lahore_pvgis_01": {"drift_share": 0.5,
-                                                "drifted_columns": ["ghi_wm2"]}}},
+        "drift": {"sites": {"lahore_pvgis_01": {
+            "drift_share": 0.67, "drifted_columns": ["ghi_wm2", "cloud_cover_pct"],
+            "decision": {"drifted": True}}}},
         "decision": {"retrain": True, "reasons": ["drift 3 days"]},
         "training": {"status": "dry_run"}}))
+    monkeypatch.setattr(client, "fetch_shared_monitoring", lambda: None)  # no network in tests
     monkeypatch.setenv("API_URL", "http://127.0.0.1:9")
     monkeypatch.setenv("REPORTS_DIR", str(tmp_path))
     at = AppTest.from_file("../../src/solarcast/dashboard/app.py", default_timeout=30).run()
@@ -175,4 +178,47 @@ def test_website_shows_accuracy_and_data_check_in_plain_words(monkeypatch, tmp_p
     assert "Simple comparison method" in text or any(
         "Simple comparison method" in str(d.value) for d in at.dataframe)
     assert "changed unusually?** Yes" in text
+    assert "cloud cover and sunshine changed" in text
     assert "an update was requested" in text
+
+
+def test_one_moved_input_is_not_called_drift():
+    """Member 1's rule: a site drifts only when more than half of its inputs drift."""
+    mon = client.monitoring_summary({
+        "run_at": "2026-12-04T11:31:45+00:00",
+        "drift": {"sites": {"lahore_pvgis_01": {
+            "drift_share": 0.167, "drifted_columns": ["wind_speed_ms"],
+            "decision": {"drifted": False, "drift_share": 0.167, "threshold": 0.5}}}},
+        "decision": {"retrain": False}})
+    site = mon["sites"]["lahore_pvgis_01"]
+    assert site["drifted"] is False and site["drifted_columns"] == ["wind_speed_ms"]
+    assert client.changed_inputs_text(mon) == "wind speed"
+    # older files without a per-site decision fall back to the same 0.5 share rule
+    old = client.monitoring_summary({"drift": {"sites": {"a": {"drift_share": 0.5},
+                                                         "b": {"drift_share": 0.83}}}})
+    assert old["sites"]["a"]["drifted"] is False and old["sites"]["b"]["drifted"] is True
+
+
+def test_newest_report_prefers_the_latest_check():
+    old, new = {"run_at": "2026-12-01T10:00:00+00:00"}, {"run_at": "2026-12-04T10:00:00+00:00"}
+    assert client.newest_report(old, new) is new
+    assert client.newest_report(None, old) is old
+    assert client.newest_report(None, None) is None
+
+
+def test_shared_data_check_is_skipped_without_dagshub_settings(monkeypatch):
+    from solarcast.data import storage
+
+    monkeypatch.setattr(storage, "is_configured", lambda: False)
+    assert client.fetch_shared_monitoring() is None
+
+
+def test_shared_data_check_survives_storage_errors(monkeypatch):
+    from solarcast.data import storage
+
+    def broken():
+        raise RuntimeError("no network")
+
+    monkeypatch.setattr(storage, "is_configured", lambda: True)
+    monkeypatch.setattr(storage, "client", broken)
+    assert client.fetch_shared_monitoring() is None

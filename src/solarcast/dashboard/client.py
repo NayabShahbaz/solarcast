@@ -204,8 +204,51 @@ def accuracy_summary(eval_report: dict | None) -> dict | None:
             "served": MODEL_NAMES["tft"] if MODEL_NAMES["tft"] in models else None}
 
 
+DRIFT_SHARE_THRESHOLD = 0.5  # params.yaml monitoring.drift_share_threshold (Member 1's rule)
+
+# Plain names for the weather inputs the data check compares.
+INPUT_NAMES = {"ghi_wm2": "sunshine", "gti_wm2": "sunshine on the panels",
+               "temp_c": "temperature", "cloud_cover_pct": "cloud cover",
+               "rel_humidity_pct": "humidity", "wind_speed_ms": "wind speed"}
+
+
+def fetch_shared_monitoring() -> dict | None:
+    """Member 1's newest data check from the team's DagsHub bucket (monitoring/latest.json).
+
+    Needs DAGSHUB_REPO_OWNER, DAGSHUB_REPO and DAGSHUB_TOKEN in the environment (read access is
+    enough). Returns None when they are missing or the download fails, so the page still works.
+    """
+    try:
+        from solarcast.data import storage
+
+        if not storage.is_configured():
+            return None
+        obj = storage.client().get_object(Bucket=storage.bucket(),
+                                          Key=storage.key("monitoring", "latest.json"))
+        return json.loads(obj["Body"].read())
+    except Exception:  # noqa: BLE001 - any storage problem just means "no shared result"
+        return None
+
+
+def newest_report(*reports: dict | None) -> dict | None:
+    """The report with the latest run_at (ISO strings in UTC sort correctly)."""
+    found = [r for r in reports if r]
+    return max(found, key=lambda r: str(r.get("run_at") or "")) if found else None
+
+
+def _site_drifted(site: dict) -> bool:
+    decision = site.get("decision") or {}
+    if "drifted" in decision:
+        return bool(decision["drifted"])
+    return (site.get("drift_share") or 0) > DRIFT_SHARE_THRESHOLD
+
+
 def monitoring_summary(latest: dict | None) -> dict | None:
-    """reports/monitoring/latest.json (Member 1) -> the few fields the dashboard shows."""
+    """reports/monitoring/latest.json (Member 1) -> the few fields the dashboard shows.
+
+    A site counts as drifted only by Member 1's rule (more than half of its inputs drifted), not
+    because a single input moved.
+    """
     if not latest:
         return None
     drift_sites = (latest.get("drift") or {}).get("sites") or {}
@@ -215,7 +258,8 @@ def monitoring_summary(latest: dict | None) -> dict | None:
         "retrain": bool(decision.get("retrain")),
         "reasons": decision.get("reasons") or [],
         "training_status": (latest.get("training") or {}).get("status"),
-        "sites": {sid: {"drift_share": s.get("drift_share"),
+        "sites": {sid: {"drifted": _site_drifted(s),
+                        "drift_share": s.get("drift_share"),
                         "drifted_columns": s.get("drifted_columns") or [],
                         "current_from": s.get("current_from"),
                         "current_to": s.get("current_to"),
@@ -223,3 +267,12 @@ def monitoring_summary(latest: dict | None) -> dict | None:
                   for sid, s in drift_sites.items()},
         "errors": latest.get("errors"),
     }
+
+
+def changed_inputs_text(mon: dict) -> str:
+    """'wind speed' / 'wind speed and humidity': the inputs that moved, in plain words."""
+    cols = sorted({c for s in mon["sites"].values() for c in s["drifted_columns"]})
+    names = [INPUT_NAMES.get(c, c.replace("_", " ")) for c in cols]
+    if len(names) <= 1:
+        return "".join(names)
+    return ", ".join(names[:-1]) + " and " + names[-1]

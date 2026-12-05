@@ -21,6 +21,9 @@ CD:  build + push  ghcr.io/nayabshahbaz/solarcast-{api,dashboard}:<commit sha>  
   built and CD published.
 - **Model:** the API downloads `solarcast-tft@production` from DagsHub MLflow at startup. CD copies
   the DagsHub login into the API Space as **Space secrets**; it never appears in any file.
+- **Data check on the website:** the website Space reads Member 1's newest drift check
+  (`monitoring/latest.json` in the DagsHub bucket). CD gives it the DagsHub token as the Space
+  secret `DAGSHUB_TOKEN` (read access is enough) and `DAGSHUB_REPO_OWNER` / `DAGSHUB_REPO` as variables.
 - **Rollback:** Actions → CD → *Run workflow* → enter an older commit SHA as `tag`.
 - **Free tier note:** a Space sleeps after ~48 h without visits; the first visit then wakes it
   (about a minute, while the model downloads).
@@ -37,7 +40,7 @@ variables → Actions:
 |---|---|---|
 | Secret | `HF_TOKEN` | the Hugging Face write token |
 | Secret | `DAGSHUB_USER` | DagsHub user name with read access to the repo |
-| Secret | `DAGSHUB_TOKEN` | that user's DagsHub token |
+| Secret | `DAGSHUB_TOKEN` | that user's DagsHub token (model download + the website's data check) |
 | Variable | `HF_SPACE_OWNER` | the Hugging Face user name (the Spaces are created there) |
 
 Deployment is skipped while `HF_SPACE_OWNER` is empty, so CI/CD stays green before this is done.

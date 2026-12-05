@@ -24,6 +24,8 @@ import sys
 
 DEFAULT_REGISTRY = "ghcr.io/nayabshahbaz"
 DEFAULT_TRACKING_URI = "https://dagshub.com/NayabShahbaz/solarcast.mlflow"
+DEFAULT_DAGSHUB_OWNER = "NayabShahbaz"
+DEFAULT_DAGSHUB_REPO = "solarcast"
 # kind -> (Space name, image name, port, title)
 SPACES = {
     "api": ("solarcast-api", "solarcast-api", 8000, "SolarCast API"),
@@ -92,6 +94,14 @@ def main(argv: list[str] | None = None) -> int:
             for key in ("MLFLOW_TRACKING_USERNAME", "MLFLOW_TRACKING_PASSWORD"):
                 if os.environ.get(key):
                     api.add_space_secret(repo_id, key, os.environ[key])
+        if kind == "web":
+            # The website reads Member 1's latest data check from the team's DagsHub bucket.
+            api.add_space_variable(repo_id, "DAGSHUB_REPO_OWNER",
+                                   os.environ.get("DAGSHUB_REPO_OWNER", DEFAULT_DAGSHUB_OWNER))
+            api.add_space_variable(repo_id, "DAGSHUB_REPO",
+                                   os.environ.get("DAGSHUB_REPO", DEFAULT_DAGSHUB_REPO))
+            if os.environ.get("MLFLOW_TRACKING_PASSWORD"):  # the DagsHub token (CD secret)
+                api.add_space_secret(repo_id, "DAGSHUB_TOKEN", os.environ["MLFLOW_TRACKING_PASSWORD"])
         files = space_files(kind, args.owner, args.registry, args.tag)
         api.create_commit(
             repo_id, repo_type="space", commit_message=f"Deploy {args.tag}",
