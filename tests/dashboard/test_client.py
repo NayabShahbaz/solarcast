@@ -8,7 +8,7 @@ import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 
-from solarcast.api.main import app
+import solarcast.api.main as api
 from solarcast.api.schemas import PredictRequest
 from solarcast.dashboard import client
 
@@ -28,13 +28,32 @@ def test_demo_history_is_168_contiguous_hours_ending_before_forecast():
     assert h["generation_kwh"].between(0, 10).all()
 
 
-def test_request_is_valid_for_the_api():
+@pytest.fixture
+def api_client(monkeypatch, tmp_path):
+    """The real API app with a stand-in model (same set-up as tests/api/test_api.py)."""
+    def fake_predict(model, history, site, forecast_date):
+        start = pd.Timestamp(forecast_date).tz_localize(client.LOCAL_TZ).tz_convert("UTC")
+        return pd.DataFrame({"timestamp": pd.date_range(start, periods=24, freq="h"),
+                             "p10_kwh": 0.1, "p50_kwh": 0.2, "p90_kwh": 0.3})
+
+    monkeypatch.setattr(api, "predict", fake_predict)
+    application = api.create_app(
+        model_loader=lambda: {"model_version": "test-version", "run_id": "test-run"},
+        forecast_dir=tmp_path / "forecasts",
+        log_dir=tmp_path / "logs",
+    )
+    with TestClient(application) as c:
+        yield c
+
+
+def test_request_is_valid_for_the_api(api_client):
     body = client.build_request("lahore_pvgis_01", 10, client.demo_history(10, START))
     PredictRequest.model_validate(body)
     assert "future_weather" not in body
-    r = TestClient(app).post("/predict", json=body)
+    assert body["forecast_date"] == "2026-12-05"
+    r = api_client.post("/predict", json=body)
     assert r.status_code == 200, r.text
-    assert r.json()["simulated"] is True
+    assert r.json()["model_version"] == "test-version"
     fc = client.forecast_frame(r.json())
     assert fc["local_time"].iloc[0].hour == 0
     assert len(fc) == 24

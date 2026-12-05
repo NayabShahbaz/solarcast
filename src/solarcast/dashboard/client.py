@@ -84,12 +84,16 @@ def parse_history_upload(name: str, data: bytes) -> pd.DataFrame:
 
 
 def build_request(site_id: str, capacity_kw: float, history: pd.DataFrame) -> dict:
-    """Request body for POST /predict: site + the 168 history hours (no future weather; the API
-    checks they are consecutive and end at 23:00 Lahore time)."""
+    """Request body for POST /predict: site, forecast day + the 168 history hours (no future
+    weather; the API checks they are consecutive and end at 23:00 Lahore time)."""
     hist = history[HISTORY_COLUMNS].copy()
     hist["timestamp"] = pd.to_datetime(hist["timestamp"], utc=True)
+    # Forecast day = the Lahore calendar day that starts right after the last history hour.
+    next_hour = hist["timestamp"].max() + pd.Timedelta(hours=1)
+    forecast_date = next_hour.tz_convert(LOCAL_TZ).date().isoformat()
     records = json.loads(hist.to_json(orient="records", date_format="iso"))
     return {"site": {"site_id": site_id, "panel_capacity_kw": float(capacity_kw)},
+            "forecast_date": forecast_date,
             "history": records}
 
 

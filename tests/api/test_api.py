@@ -11,8 +11,6 @@ from fastapi.testclient import TestClient
 
 import solarcast.api.main as api
 
-# 23:00 Lahore (UTC+5) on 4 Dec 2026 = 18:00 UTC -> forecast day is 5 Dec, starting 19:00 UTC
-LAST_HOUR = datetime(2026, 12, 4, 18, 0, tzinfo=UTC)
 
 @pytest.fixture
 def body():
