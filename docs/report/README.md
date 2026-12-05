@@ -28,5 +28,7 @@ To regenerate the DAG text: `dvc dag > docs/report/dvc_dag.txt` (Mermaid: `dvc d
 To rebuild the D2 PDF after editing `D2_report.html` (Windows, Microsoft Edge):
 
 ```powershell
-& "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" --headless --disable-gpu --no-pdf-header-footer --print-to-pdf="$PWD\docseport\D2_report.pdf" "$PWD\docseport\D2_report.html"
+& "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" --headless --disable-gpu --no-pdf-header-footer --print-to-pdf="$PWD\docs\report\D2_report.pdf" "$PWD\docs\report\D2_report.html"
+eport\D2_report.pdf" "$PWD\docs
+eport\D2_report.html"
 ```
