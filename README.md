@@ -81,7 +81,8 @@ dvc repro                                              # validate -> train basel
 
 `dvc repro` logs every training run to [MLflow on DagsHub](https://dagshub.com/NayabShahbaz/solarcast.mlflow);
 the main model (Temporal Fusion Transformer) is registered as **`solarcast-tft`** in the MLflow
-Model Registry, with version 2 in **Staging** (alias `@staging`). The Linear Regression baseline is
+Model Registry: version 2 was moved to **Staging** for D1, and the API serves the `@production`
+alias ([docs/serving_workflow.md](docs/serving_workflow.md)). The Linear Regression baseline is
 logged alongside it; test metrics are in `reports/eval.json`.
 
 ## Development setup (per member)
@@ -138,8 +139,9 @@ docker compose --profile offline up mlflow      # local MLflow (:5000), only whe
 
 - Images use CPU-only PyTorch. `docker/serve-constraints.txt` pins the model libraries to the
   versions used in training, so the saved TFT loads exactly as trained.
-- No data, model files or secrets are copied into the images (`.dockerignore`). The model lives in
-  the `model_artifacts` volume (`MODEL_DIR=/app/artifacts`), logs in `api_logs` (`LOG_DIR=/app/logs`).
+- No data, model files or secrets are copied into the images (`.dockerignore`). The downloaded
+  model is cached in the `model_artifacts` volume (`/app/models`), logs go to `api_logs`
+  (`API_LOG_DIR=/app/logs`), and the forecast log to `./data/interim/forecasts` for monitoring.
 - Both containers have health checks; `docker compose ps` shows `healthy` when they are ready.
 
 ## Team workflow

@@ -2,9 +2,9 @@
 #   docker build -f docker/api.Dockerfile -t solarcast-api .
 #
 # No data, model files or secrets are baked in:
-#   - model artifacts are read from MODEL_DIR (/app/artifacts, a volume) or downloaded at startup
-#     from DagsHub MLflow using the MLFLOW_* variables passed at run time (see .env.example)
-#   - logs go to LOG_DIR (/app/logs, a volume) and to stdout
+#   - the model is downloaded at startup from DagsHub MLflow (MLFLOW_* variables passed at run
+#     time, see .env.example) and cached under /app/models/serving (MODEL_DIR, a volume)
+#   - logs go to API_LOG_DIR (/app/logs, a volume) and to stdout
 FROM python:3.11-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -12,8 +12,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
     PORT=8000 \
-    MODEL_DIR=/app/artifacts \
-    LOG_DIR=/app/logs \
+    MODEL_DIR=/app/models \
+    API_LOG_DIR=/app/logs \
     REPORTS_DIR=/app/reports
 
 WORKDIR /app
@@ -34,7 +34,7 @@ RUN pip install --no-deps -e .
 
 # Run as a non-root user (uid 1000, which Hugging Face Spaces also uses).
 RUN useradd --create-home --uid 1000 app \
- && mkdir -p "$MODEL_DIR" "$LOG_DIR" "$REPORTS_DIR" \
+ && mkdir -p "$MODEL_DIR" "$API_LOG_DIR" "$REPORTS_DIR" /app/data/interim/forecasts \
  && chown -R app:app /app
 USER app
 

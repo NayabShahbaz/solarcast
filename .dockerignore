@@ -15,12 +15,8 @@ logs
 mlruns
 mlartifacts
 lightning_logs
+notebooks
 reports
-
-# secrets / local DVC state
-.env
-**/__pycache__
-**/.pytest_cache
 
 # secrets, DVC cache and local Claude worktrees (which hold copies of .env and data)
 .dvc/config.local

@@ -7,10 +7,11 @@
 # Works from a fresh clone: .env is optional. Copy .env.example to .env and fill in the DagsHub /
 # MLflow values when the API should download the registered model (Member 2's loader).
 #
-# Runtime folders (proposed by Member 3; confirm with Members 1 + 2):
-#   model artifacts  -> volume model_artifacts  mounted at /app/artifacts  (MODEL_DIR)
-#   API logs         -> volume api_logs         mounted at /app/logs       (LOG_DIR)
-#   monitoring       -> ./reports (host)        mounted at /app/reports    (REPORTS_DIR)
+# Runtime folders:
+#   model cache      -> volume model_artifacts  mounted at /app/models (models/serving/<version>/<run>)
+#   API logs         -> volume api_logs         mounted at /app/logs   (API_LOG_DIR)
+#   forecast log     -> ./data/interim (host) -> forecasts/, read by Member 1's error monitoring
+#   monitoring       -> ./reports (host)        mounted at /app/reports (REPORTS_DIR)
 
 x-env: &env
   env_file:
@@ -23,13 +24,15 @@ services:
     build: { context: ., dockerfile: docker/api.Dockerfile }
     image: solarcast-api:local
     environment:
-      MODEL_DIR: /app/artifacts
-      LOG_DIR: /app/logs
-      REPORTS_DIR: /app/reports
+      API_LOG_DIR: /app/logs
+      FORECAST_LOG_DIR: /app/data/interim/forecasts
     ports: ["8000:8000"]
     volumes:
-      - model_artifacts:/app/artifacts
+      - model_artifacts:/app/models
       - api_logs:/app/logs
+      # ./data/interim is in git (.gitkeep), so it exists after a clone and is owned by the user
+      # who cloned it; Docker would create a missing ./data/interim/forecasts as root instead.
+      - ./data/interim:/app/data/interim
       - ./reports:/app/reports:ro
     restart: unless-stopped
 
@@ -60,42 +63,6 @@ services:
     build: { context: ., dockerfile: docker/pipeline.Dockerfile }
     environment:
       PREFECT_API_URL: http://prefect:4200/api
-    volumes: ["./data:/app/data", "./reports:/app/reports"]
-    depends_on: [prefect]
-    profiles: ["pipeline"]
-
-  # ---- offline only ---------------------------------------------------------------------------
-  mlflow:
-    image: ghcr.io/mlflow/mlflow:latest
-    command: mlflow server --host 0.0.0.0 --port 5000 --backend-store-uri sqlite:///mlflow/mlflow.db --default-artifact-root /mlflow/artifacts
-    ports: ["5000:5000"]
-    volumes: ["mlflow_data:/mlflow"]
-    profiles: ["offline"]
-
-  prefect:
-    image: prefecthq/prefect:3-latest
-    command: prefect server start --host 0.0.0.0
-    ports: ["4200:4200"]
-
-  api:
-    build: { context: ., dockerfile: docker/api.Dockerfile }
-    env_file: .env
-    ports: ["8000:8000"]
-
-  dashboard:
-    build: { context: ., dockerfile: docker/dashboard.Dockerfile }
-    env_file: .env
-    environment:
-      API_URL: http://api:8000
-    ports: ["8501:8501"]
-    volumes: ["./reports:/app/reports:ro"]
-    depends_on: [api]
-
-  pipeline:
-    build: { context: ., dockerfile: docker/pipeline.Dockerfile }
-    env_file: .env
-    environment:
-      PREFECT_API_URL: http://prefect:4200/api
     # data: dataset + daily files; reports: monitoring output (the dashboard reads it);
     # models + dvc.lock: a triggered retrain writes them, so they must outlive the container.
     # .dvc/cache: lets DVC confirm the mounted data/models match dvc.lock (otherwise every
@@ -108,6 +75,14 @@ services:
       - ./.dvc/cache:/app/.dvc/cache
     depends_on: [prefect]
     profiles: ["pipeline"]
+
+  # ---- offline only ---------------------------------------------------------------------------
+  mlflow:
+    image: ghcr.io/mlflow/mlflow:latest
+    command: mlflow server --host 0.0.0.0 --port 5000 --backend-store-uri sqlite:///mlflow/mlflow.db --default-artifact-root /mlflow/artifacts
+    ports: ["5000:5000"]
+    volumes: ["mlflow_data:/mlflow"]
+    profiles: ["offline"]
 
 volumes:
   model_artifacts:
