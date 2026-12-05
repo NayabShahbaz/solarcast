@@ -8,9 +8,8 @@ Links for the PDF:
 - GitHub: https://github.com/NayabShahbaz/solarcast
 - DagsHub (data + MLflow): https://dagshub.com/NayabShahbaz/solarcast
 - MLflow UI: https://dagshub.com/NayabShahbaz/solarcast.mlflow
-- Live website / API: `https://<HF_SPACE_OWNER>-solarcast-web.hf.space` /
-  `https://<HF_SPACE_OWNER>-solarcast-api.hf.space`, live after the one-time setup in
-  [infra/huggingface/README.md](../../infra/huggingface/README.md)
+- Live website: https://solarcast-web.onrender.com · API: https://solarcast-api.onrender.com
+  (Render free plan; setup in [infra/render/README.md](../../infra/render/README.md))
 
 ## D2 requirements at a glance
 
@@ -20,12 +19,12 @@ Links for the PDF:
 | 1b | Simple dashboard (recommended) | ✅ plain-language website: calls the API, 24 h forecast + likely range, model version, monitoring summary | Member 3 |
 | 2 | Dockerfile + `docker-compose.yml`: full stack runs with one command | ✅ tested from a fresh clone: both containers healthy, smoke test passed | Member 3, Member 1 (pipeline) |
 | 3 | GitHub Actions: lint + pytest + build/push or deploy on every push | ✅ CI on every push/PR: ruff, pytest, image build. CD after CI on `main`: GHCR + Hugging Face + live smoke test | Member 3 |
-| 4 | Cloud deployment with a live, testable link | ⚠️ ready in code; needs the one-time setup (HF token, GitHub secrets, public packages) | **Member 3** + **Member 1** (repo admin) |
+| 4 | Cloud deployment with a live, testable link | ✅ Render: live smoke test passed (health, real forecast, 422), logs checked | Member 3 |
 | 5 | Monitoring: latency, error rate, drift (Evidently), retraining hook | ✅ JSON service logs (latency, status, error category), forecast log, drift, retraining hook | Members 1, 2, 3 |
 | 6 | Architecture diagram | ✅ [architecture.png](architecture.png) | Member 3 |
 | 7 | Public GitHub repo, pushed before the deadline | ✅ public | Member 3 |
 | 8 | ZIP `23L-3008_23L-1018_23L-0565_Phase2.zip` with `requirements.txt` | ✅ `python scripts/make_submission_zip.py` → `dist/`; run it on the final `main` | Member 3 |
-| 9 | PDF, 3–4 pages | ⚠️ [D2_report.pdf](D2_report.pdf) built (4 pages); add the live link and cloud screenshots after deployment | Member 3 |
+| 9 | PDF, 3–4 pages | ✅ [D2_report.pdf](D2_report.pdf) (4 pages, live links and screenshots) | Member 3 |
 
 ## Member 1 (Nayab): nearly done
 
@@ -87,13 +86,10 @@ All done on `main` ([member2_phase2.md](member2_phase2.md), [serving_workflow.md
       after CI passes; credentials in GitHub secrets.
 - [x] **`requirements.txt`** (Linux, Python 3.11, pinned), README pass, repo is public.
 - [x] **Diagram, PDF, ZIP script.**
-- [ ] **Deploy:** one-time setup in [infra/huggingface/README.md](../../infra/huggingface/README.md)
-      (Member 3 makes the HF token; Member 1 adds the secrets and makes the two packages public).
-      Then check `/health`, a real `/predict` and the Space logs after one good and one invalid
-      request (CD's smoke test does this).
-- [ ] **After deployment:** put the live links and the screenshots (green CI/CD run, live website,
-      live `/predict`, Space logs) into `D2_report.html`, rebuild the PDF, build the ZIP from the
-      final `main`.
+- [x] **Deploy:** Render (Hugging Face Docker Spaces now need a paid plan). Live smoke test and
+      service logs checked; evidence in `evidence/*_live.*`.
+- [x] **Live links and screenshots in the PDF**, ZIP built from `main`.
+- [ ] Optional: repo admin adds the GitHub secret `RENDER_API_KEY` so CD redeploys automatically.
 
 ## Screenshots the PDF needs
 

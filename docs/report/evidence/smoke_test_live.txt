@@ -1,0 +1,3 @@
+ok   /health ready, model version 2
+ok   /predict 24 hours in 2.9s, expected total 39.0 kWh, model version 2
+ok   invalid request (167 hours) rejected with 422

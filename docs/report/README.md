@@ -15,7 +15,7 @@ one person merges them into the PDF.
 | `D2_remaining.md` | all | D2 checklist per member |
 | `member2_phase2.md` | Member 2 | D2: model serving and API |
 | `nayab_part.md` §7–12, `monitoring_evidence.md`, `monitoring_diagram.*` | Member 1 | D2: history, drift monitoring, retraining hook |
-| `member3_d2.md` | Member 3 | D2: containers, CI/CD, Hugging Face deployment, website |
+| `member3_d2.md` | Member 3 | D2: containers, CI/CD, Render deployment, website |
 | `architecture.svg` / `.png` | Member 3 | D2 architecture diagram |
 | `D2_report.html` → `D2_report.pdf` | Member 3 | the compiled D2 PDF (see below) |
 | `evidence/`, `*.jpg`, `*.png` | all | screenshots and raw logs used in the PDF |

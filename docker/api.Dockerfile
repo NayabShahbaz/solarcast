@@ -32,7 +32,7 @@ COPY params.yaml ./
 COPY configs ./configs
 RUN pip install --no-deps -e .
 
-# Run as a non-root user (uid 1000, which Hugging Face Spaces also uses).
+# Run as a non-root user (uid 1000).
 RUN useradd --create-home --uid 1000 app \
  && mkdir -p "$MODEL_DIR" "$API_LOG_DIR" "$REPORTS_DIR" /app/data/interim/forecasts \
  && chown -R app:app /app

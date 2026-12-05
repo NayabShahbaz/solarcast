@@ -1,11 +1,11 @@
-"""[Member 3] Check a running SolarCast API end to end (local Docker or the live Space).
+"""[Member 3] Check a running SolarCast API end to end (local Docker or the live service).
 
 1. waits until GET /health says "ready" (the model has loaded),
 2. sends one real forecast request (the agreed sample history) and checks the answer,
 3. sends one invalid request and checks it is rejected with 422 (so the logs show both).
 
     python scripts/smoke_test.py http://localhost:8000
-    python scripts/smoke_test.py https://<owner>-solarcast-api.hf.space --wait 900
+    python scripts/smoke_test.py https://solarcast-api.onrender.com --wait 900
 
 Exits non-zero if any check fails, so CD can use it as a deployment gate.
 """

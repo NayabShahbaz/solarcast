@@ -41,7 +41,7 @@ REQUIRED = [
     "docs/serving_workflow.md",
     "docs/report/architecture.png",
     "docs/report/D2_report.pdf",
-    "infra/huggingface/README.md",
+    "infra/render/README.md",
 ]
 
 # Never submitted, even if someone commits them by mistake.
