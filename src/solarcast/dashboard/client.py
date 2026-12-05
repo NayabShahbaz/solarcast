@@ -129,6 +129,47 @@ def forecast_frame(response: dict) -> pd.DataFrame:
     return df
 
 
+# ---------------------------------------------------------------------------- plain-language text
+def hour_label(ts: pd.Timestamp) -> str:
+    """12-hour clock label for a local timestamp: '6 am', '12 pm', '3 pm'."""
+    hour = ts.hour % 12 or 12
+    return f"{hour} {'am' if ts.hour < 12 else 'pm'}"
+
+
+def day_summary(fc: pd.DataFrame) -> dict:
+    """Headline numbers for one forecast day, in words a homeowner understands.
+
+    `window` is the stretch of hours that together make about 80 % of the day's expected energy
+    (10 % cut from each end), so the page can say "most of it between 9 am and 3 pm".
+    """
+    p50 = fc["p50_kwh"].clip(lower=0)
+    peak = fc.loc[p50.idxmax()]
+    total = float(p50.sum())
+    share = p50.cumsum() / total if total > 0 else p50 * 0
+    inside = fc[(share >= 0.1) & (share.shift(fill_value=0) <= 0.9)]
+    window = inside if len(inside) else fc
+    end = window["local_time"].iloc[-1] + pd.Timedelta(hours=1)
+    return {
+        "day": fc["local_time"].iloc[0].strftime("%A %d %B %Y"),
+        "total_kwh": total,
+        "low_kwh": float(fc["p10_kwh"].clip(lower=0).sum()),
+        "high_kwh": float(fc["p90_kwh"].clip(lower=0).sum()),
+        "peak_hour": hour_label(peak["local_time"]),
+        "peak_kwh": float(peak["p50_kwh"]),
+        "window": (hour_label(window["local_time"].iloc[0]), hour_label(end)),
+    }
+
+
+def hourly_table(fc: pd.DataFrame) -> pd.DataFrame:
+    """Hour-by-hour table with plain column names (also used for the CSV download)."""
+    return pd.DataFrame({
+        "Hour": [hour_label(t) for t in fc["local_time"]],
+        "Expected (kWh)": fc["p50_kwh"].round(2),
+        "Low estimate (kWh)": fc["p10_kwh"].round(2),
+        "High estimate (kWh)": fc["p90_kwh"].round(2),
+    })
+
+
 # ---------------------------------------------------------------------------- reports
 def read_json(path: Path) -> dict | None:
     try:
@@ -145,6 +186,22 @@ def eval_table(eval_report: dict | None) -> pd.DataFrame | None:
              "test daylight RMSE (kWh)": m.get("rmse_kwh")}
             for name, m in eval_report.items() if isinstance(m, dict) and "mae_kwh" in m]
     return pd.DataFrame(rows) if rows else None
+
+
+MODEL_NAMES = {"tft": "SolarCast forecast model", "baselines": "Simple comparison method"}
+
+
+def accuracy_summary(eval_report: dict | None) -> dict | None:
+    """reports/eval.json -> average daylight error (kWh per hour, 10 kW system) per model, with
+    friendly names, plus which one did better. None if the report is missing."""
+    if not eval_report:
+        return None
+    models = {MODEL_NAMES.get(name, name): float(m["mae_kwh"])
+              for name, m in eval_report.items() if isinstance(m, dict) and "mae_kwh" in m}
+    if not models:
+        return None
+    return {"errors": models, "better": min(models, key=models.get),
+            "served": MODEL_NAMES["tft"] if MODEL_NAMES["tft"] in models else None}
 
 
 def monitoring_summary(latest: dict | None) -> dict | None:

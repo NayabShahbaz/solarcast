@@ -98,3 +98,81 @@ def test_reports_are_optional_and_summarised():
     })
     assert mon["retrain"] is True
     assert mon["sites"]["lahore_pvgis_01"]["drifted_columns"] == ["ghi_wm2"]
+
+
+def _forecast(start=START):
+    """24 local hours with a midday bell: 1 kWh at 9-15 Lahore, peak 3 kWh at 12, zero at night."""
+    ts = pd.date_range(start, periods=24, freq="h")
+    local = ts.tz_convert(client.LOCAL_TZ).hour
+    p50 = [3.0 if h == 12 else 1.0 if 9 <= h <= 15 else 0.0 for h in local]
+    return client.forecast_frame({"forecasts": [
+        {"timestamp": t.isoformat(), "p10_kwh": v * 0.5, "p50_kwh": v, "p90_kwh": v * 1.5}
+        for t, v in zip(ts, p50, strict=True)]})
+
+
+def test_hour_labels_use_a_12_hour_clock():
+    at = pd.Timestamp("2026-12-05 00:00", tz=client.LOCAL_TZ)
+    labels = [client.hour_label(at + pd.Timedelta(hours=h)) for h in (0, 6, 11, 12, 15, 23)]
+    assert labels == ["12 am", "6 am", "11 am", "12 pm", "3 pm", "11 pm"]
+
+
+def test_day_summary_in_plain_numbers():
+    s = client.day_summary(_forecast())
+    assert s["day"] == "Saturday 05 December 2026"
+    assert s["total_kwh"] == 9.0 and s["low_kwh"] == 4.5 and s["high_kwh"] == 13.5
+    assert s["peak_hour"] == "12 pm" and s["peak_kwh"] == 3.0
+    assert s["window"] == ("9 am", "4 pm")  # last productive hour is 3-4 pm
+
+
+def test_hourly_table_has_plain_columns():
+    table = client.hourly_table(_forecast())
+    assert list(table.columns) == ["Hour", "Expected (kWh)", "Low estimate (kWh)",
+                                   "High estimate (kWh)"]
+    assert len(table) == 24 and table["Hour"].iloc[0] == "12 am"
+
+
+def test_accuracy_summary_uses_friendly_names():
+    assert client.accuracy_summary(None) is None
+    acc = client.accuracy_summary({"baselines": {"mae_kwh": 0.4566}, "tft": {"mae_kwh": 0.4665},
+                                   "best": "baselines"})
+    assert acc["served"] == "SolarCast forecast model"
+    assert acc["better"] == "Simple comparison method"
+    assert acc["errors"]["SolarCast forecast model"] == pytest.approx(0.4665)
+
+
+def test_website_loads_when_the_service_is_down(monkeypatch):
+    """The whole page renders (no crash) and explains the outage in plain words."""
+    pytest.importorskip("streamlit")
+    pytest.importorskip("plotly")
+    from streamlit.testing.v1 import AppTest
+
+    monkeypatch.setenv("API_URL", "http://127.0.0.1:9")  # nothing listens here
+    at = AppTest.from_file("../../src/solarcast/dashboard/app.py", default_timeout=30).run()
+    assert not at.exception
+    assert any("isn't available" in w.value for w in at.warning)
+    assert at.button[-1].disabled  # can't ask for a forecast while the service is down
+
+
+def test_website_shows_accuracy_and_data_check_in_plain_words(monkeypatch, tmp_path):
+    pytest.importorskip("streamlit")
+    pytest.importorskip("plotly")
+    from streamlit.testing.v1 import AppTest
+
+    (tmp_path / "monitoring").mkdir()
+    (tmp_path / "eval.json").write_text(json.dumps(
+        {"baselines": {"mae_kwh": 0.4566}, "tft": {"mae_kwh": 0.4665}}))
+    (tmp_path / "monitoring" / "latest.json").write_text(json.dumps({
+        "run_at": "2026-12-04T15:30:00+00:00",
+        "drift": {"sites": {"lahore_pvgis_01": {"drift_share": 0.5,
+                                                "drifted_columns": ["ghi_wm2"]}}},
+        "decision": {"retrain": True, "reasons": ["drift 3 days"]},
+        "training": {"status": "dry_run"}}))
+    monkeypatch.setenv("API_URL", "http://127.0.0.1:9")
+    monkeypatch.setenv("REPORTS_DIR", str(tmp_path))
+    at = AppTest.from_file("../../src/solarcast/dashboard/app.py", default_timeout=30).run()
+    assert not at.exception
+    text = " ".join(m.value for m in at.markdown)
+    assert "Simple comparison method" in text or any(
+        "Simple comparison method" in str(d.value) for d in at.dataframe)
+    assert "changed unusually?** Yes" in text
+    assert "an update was requested" in text
