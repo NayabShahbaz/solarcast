@@ -3,7 +3,7 @@
 ## Component
 - [ ] Data / pipeline / monitoring (Member 1)
 - [ ] Models / MLflow (Member 2)
-- [ ] API / Docker / AWS / dashboard (Member 3)
+- [ ] API / Docker / deployment / dashboard (Member 3)
 
 ## Checklist
 - [ ] `pytest` passes locally
