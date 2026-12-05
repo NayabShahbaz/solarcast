@@ -1,0 +1,10 @@
+15:52:12.418 | INFO    | prefect - Starting temporary server on http://127.0.0.1:8846
+See https://www.prefect.io/docs/v3/concepts/server#how-to-guides for more information on running a dedicated Prefect server.
+15:52:20.929 | INFO    | Flow run 'healthy-skylark' - Beginning flow run 'healthy-skylark' for flow 'solarcast-monitor-and-retrain'
+15:52:29.487 | INFO    | Task run 'drift-report' - Finished in state Completed()
+15:52:29.491 | INFO    | Flow run 'healthy-skylark' - drift lahore_pvgis_01: share 0.17 (threshold 0.5), drifted columns ['wind_speed_ms'] -> drifted=False
+15:52:29.501 | INFO    | Task run 'forecast-errors' - Finished in state Completed()
+15:52:29.515 | INFO    | Flow run 'healthy-skylark' - retrain decision: {'retrain': False, 'reasons': [], 'notes': []}
+15:52:29.516 | INFO    | Flow run 'healthy-skylark' - RETRAIN NOT TRIGGERED: no drift
+15:52:30.269 | INFO    | Flow run 'healthy-skylark' - Finished in state Completed()
+15:52:30.288 | INFO    | prefect - Stopping temporary server on http://127.0.0.1:8846

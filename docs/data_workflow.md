@@ -23,7 +23,7 @@ pytest
 | Historical API pulls (PVGIS, Open-Meteo, NASA POWER) | `data/raw/<source>/` | **DVC**: `ingest` stage output |
 | Training dataset + `metadata.json` | `data/processed/` | **DVC**: `preprocess` stage output |
 | Validation report | `reports/validation.json` | **DVC metrics** (in git) |
-| Daily state: recent actuals, forecast inputs, daily pulls | `data/interim/` | DagsHub bucket `daily/` |
+| Daily state: recent actuals, `/predict` history, forecast inputs, daily pulls | `data/interim/` | DagsHub bucket `daily/` |
 | Monitoring output for the dashboard | `reports/monitoring/` | DagsHub bucket `monitoring/` |
 | Experiments and models | — | DagsHub MLflow (Member 2) |
 
@@ -78,9 +78,12 @@ params (`params.yaml`) or inputs change. `dvc repro --force` rebuilds everything
 | Command | What it does | When |
 |---|---|---|
 | `python -m solarcast.flows.ingestion_flow --mode history` | runs `dvc repro validate` under Prefect | once, or when sites/dates change |
-| `python -m solarcast.flows.ingestion_flow --mode daily` | last ~8 days of weather + pseudo-actuals → `data/interim/recent/`; tomorrow's 24 h inputs → `data/interim/forecast_inputs/` | daily, 20:00 PKT |
+| `python -m solarcast.flows.ingestion_flow --mode daily` | the last 15 days of weather + pseudo-actuals (further back, up to 92 days, to fill any missing hours) → `data/interim/recent/`, measured hours only; the evening hours after the run, which exist only as a forecast → `data/interim/recent_forecast/`; the checked 168 h for tomorrow's `/predict` → `data/interim/history/`; tomorrow's weather forecast → `data/interim/forecast_inputs/` | daily, 20:00 PKT |
+| `python -m solarcast.data.history [--fetch] [--date YYYY-MM-DD]` | just the `/predict` history (no Prefect); `--fetch` runs the daily ingestion first | by hand / debugging |
 | `python -m solarcast.flows.retraining_flow` | Evidently drift + forecast errors → `reports/monitoring/latest.json` → retrain if triggered | daily, 20:30 PKT |
 | `python -m solarcast.flows.retraining_flow --demo-drift` | same, with a controlled smog-like shift: shows drift → retraining | demo |
+| `python -m solarcast.flows.retraining_flow --dry-run` | decides and logs `RETRAIN TRIGGERED` / `NOT TRIGGERED`, but never trains or touches the registry | testing / evidence |
+| `python -m solarcast.monitoring.drift [--demo-drift]` | drift + errors + retrain decision → `reports/monitoring/` only. **Never trains** and never touches MLflow | by hand / evidence |
 | `python -m solarcast.flows.training_flow [--force]` | runs `dvc repro evaluate` (training stages); `--force` retrains even if nothing changed | on demand / triggered |
 | `python -m solarcast.flows.schedules` | serves the two daily deployments (needs `prefect server start`) | on the server |
 
@@ -126,10 +129,51 @@ cross-check. Mention big changes in the commit message.
 
 ## 6. How retraining is triggered
 
+### What the drift check compares
+
+- **Reference = training data, same season.** Rows up to `split.train_end` (2020–2022) whose
+  day of year is within ±`current_window_days` (14) of the current dates, in every training
+  year. Late November is compared with late November, not with the whole year.
+- **Current = the latest 14 days** of `data/interim/recent/<site>.parquet` (Open-Meteo weather
+  plus `pv_model` generation, `is_simulated=True`). Without a recent file it falls back to the
+  end of the test split and says so (`current.input`). Hours after the run time are left out
+  (the daily file also holds the rest of today from the forecast), and missing hours are
+  counted (`current.hours_missing`).
+- **Daylight only, on both sides** (GHI ≥ `night_ghi_threshold_wm2`). Night hours are all
+  zero irradiance: they are never compared, so they cannot cause or hide drift. The summary
+  counts how many were left out.
+- **Per column:** Evidently's normed Wasserstein distance on each of the six weather inputs.
+  The column has drifted when its score is at or above **its own threshold**.
+- **Thresholds are calibrated from past years on every run.** The same score is computed for
+  normal past windows: the same dates in 2020–2023, also shifted by ±7 and ±14 days, each
+  compared with the same season in the *other* training years. A column's threshold is the
+  95th percentile of those normal scores (`drift_threshold_quantile`), never below 0.1
+  (`drift_threshold_floor`). So a column only counts as drifted when it differs more than
+  ordinary year-to-year weather does. With a flat 0.1, a week of normal 2023 weather already
+  counted as drift on every column.
+- **Drift decision for the run:** the site has drifted when the share of drifted columns is
+  above `drift_share_threshold` (0.5). This is a signal, not a retrain (see below).
+
+### What it writes (`reports/monitoring/`, also uploaded to the bucket's `monitoring/`)
+
+| File | Contents |
+|---|---|
+| `drift_<site>.html` / `.json` | Evidently's report and its raw result |
+| `drift_<site>_summary.json` | `reference` (years, day-of-year range, from/to, rows, rows without nights, source), `current` (from/to, rows, missing and future hours, source, `is_simulated`, demo shift on/off), per-column `columns` (score, threshold, drifted), `calibration` (past windows used, each column's normal median/max and threshold), and `decision` (`drifted`, `drift_share`, `threshold`, `rule`) |
+| `latest.json` | the same per site under `drift.sites`, plus `drift.drift_detected`, forecast errors, the retrain `decision` and `training.status` |
+| `history.jsonl` | one `latest.json` record per run (the retrain rule reads it for streaks) |
+
+A `--demo-drift` run is marked `simulated_drift: true` and writes `drift_<site>_demo.*`, so
+it never counts towards a real streak.
+
+### When retraining is triggered
+
 `monitoring/errors.should_retrain` returns `{"retrain", "reasons", "notes"}`:
 
-- **Data drift:** Evidently drift share > `drift_share_threshold` (0.5) for
-  `drift_consecutive_runs` (3) **consecutive daily runs**. One unusual week is not enough.
+- **Data drift:** Evidently drift share > `drift_share_threshold` (0.5) on
+  `drift_consecutive_runs` (3) **consecutive calendar days** (UTC), today included. One
+  unusual week is not enough. A day without a run, or a calm day, restarts the count, and
+  the latest run of a day decides for that day.
   The reference is the *same season* in 2020–2022, daylight hours only.
 - **Forecast error:** daylight MAE > `mae_threshold_kwh`. This stays off until the first
   production model sets a baseline.
@@ -138,8 +182,33 @@ cross-check. Mention big changes in the commit message.
 - **The trigger only starts training.** Member 2's evaluation and the promotion gate decide
   whether the new model is deployed.
 
-Until Member 2's `train()` exists, a triggered run logs `training.status = "pending_member2"`
-and still completes.
+The flow logs `RETRAIN TRIGGERED: <reasons>` or `RETRAIN NOT TRIGGERED: <notes>` on every
+run, and `training.status` in `latest.json` is one of `not_triggered`, `dry_run`, `trained`
+or `pending_member2` (training could not run; the flow still completes).
+
+### The promotion gate (`models/promote.py`)
+
+Registry labels for `solarcast-tft`: `@staging` is every newly trained version (set by
+`train_tft.py`), `@production` is the version the API loads (`MODEL_ALIAS=production`), and
+`@previous` is the one it replaced (rollback = point `@production` back at it).
+
+After a triggered retrain, the candidate becomes `@production` (stage Production) only if
+its `test_daylight_mae_kwh` (logged by `evaluate.py`) is **no worse than production's**,
+within `promotion.max_relative_degradation` (0.0: equal is allowed, worse is not). Otherwise
+`@production` is left alone and the reason goes into `training.promotion`. If the gate itself
+fails (registry down, metric missing), the error is recorded in `training.promotion.error`
+and production stays unchanged; the run does not crash.
+
+**The first `@production` is chosen by a person, not by the gate.** With no production model
+the gate returns `first_promotion_needed: true` and promotes nothing.
+
+```bash
+python -m solarcast.models.promote --run-id <id>           # compare only, changes nothing
+python -m solarcast.models.promote --run-id <id> --apply   # promote if the gate passes
+python -m solarcast.models.promote --run-id <id> --first   # first @production (by hand)
+python -m solarcast.flows.retraining_flow --demo-drift --dry-run
+    # shows the trigger firing; never trains or touches the registry
+```
 
 ## 7. Diagnosing a failed run
 
@@ -149,6 +218,7 @@ and still completes.
 | `validate-and-build-processed` | `Pandera validation failed:` then one line per check, with row counts | Bad upstream values. Open the raw parquet for that source and check the named column |
 | `ingest-daily-*` | `expected 24 next-day rows, got N` | Forecast API returned a short horizon; rerun |
 | `ingest-daily-*` | `metadata.json missing` | Run the history build or `dvc pull` first |
+| `ingest-daily-*` | `HistoryError: … missing N of 168 hours: <ranges>` | Open-Meteo returned a short past window, or the recent file has a gap. Rerun; if it persists, check `data/interim/raw_daily/` for those hours |
 | `drift-report` | `hourly.parquet missing` | `dvc pull` |
 | training subflow | `TrainingNotAvailable` | Expected until Member 2's code lands |
 

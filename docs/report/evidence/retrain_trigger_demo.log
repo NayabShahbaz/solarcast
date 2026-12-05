@@ -1,0 +1,11 @@
+15:51:37.686 | INFO    | prefect - Starting temporary server on http://127.0.0.1:8880
+See https://www.prefect.io/docs/v3/concepts/server#how-to-guides for more information on running a dedicated Prefect server.
+15:51:52.771 | INFO    | Flow run 'observant-avocet' - Beginning flow run 'observant-avocet' for flow 'solarcast-monitor-and-retrain'
+15:52:00.132 | INFO    | Task run 'drift-report' - Finished in state Completed()
+15:52:00.133 | INFO    | Flow run 'observant-avocet' - drift lahore_pvgis_01: share 0.83 (threshold 0.5), drifted columns ['cloud_cover_pct', 'ghi_wm2', 'gti_wm2', 'rel_humidity_pct', 'wind_speed_ms'] -> drifted=True
+15:52:00.139 | INFO    | Task run 'forecast-errors' - Finished in state Completed()
+15:52:00.154 | INFO    | Flow run 'observant-avocet' - retrain decision: {'retrain': True, 'reasons': ['lahore_pvgis_01: controlled demo drift, share 0.83 > 0.5'], 'notes': []}
+15:52:00.156 | WARNING | Flow run 'observant-avocet' - RETRAIN TRIGGERED: lahore_pvgis_01: controlled demo drift, share 0.83 > 0.5
+15:52:00.157 | WARNING | Flow run 'observant-avocet' - dry run: training and the promotion gate are skipped
+15:52:01.073 | INFO    | Flow run 'observant-avocet' - Finished in state Completed()
+15:52:01.091 | INFO    | prefect - Stopping temporary server on http://127.0.0.1:8880

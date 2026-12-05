@@ -72,6 +72,43 @@ services:
     volumes: ["mlflow_data:/mlflow"]
     profiles: ["offline"]
 
+  prefect:
+    image: prefecthq/prefect:3-latest
+    command: prefect server start --host 0.0.0.0
+    ports: ["4200:4200"]
+
+  api:
+    build: { context: ., dockerfile: docker/api.Dockerfile }
+    env_file: .env
+    ports: ["8000:8000"]
+
+  dashboard:
+    build: { context: ., dockerfile: docker/dashboard.Dockerfile }
+    env_file: .env
+    environment:
+      API_URL: http://api:8000
+    ports: ["8501:8501"]
+    volumes: ["./reports:/app/reports:ro"]
+    depends_on: [api]
+
+  pipeline:
+    build: { context: ., dockerfile: docker/pipeline.Dockerfile }
+    env_file: .env
+    environment:
+      PREFECT_API_URL: http://prefect:4200/api
+    # data: dataset + daily files; reports: monitoring output (the dashboard reads it);
+    # models + dvc.lock: a triggered retrain writes them, so they must outlive the container.
+    # .dvc/cache: lets DVC confirm the mounted data/models match dvc.lock (otherwise every
+    # stage looks changed); a retrain's new outputs land in it, ready for `dvc push`.
+    volumes:
+      - ./data:/app/data
+      - ./reports:/app/reports
+      - ./models:/app/models
+      - ./dvc.lock:/app/dvc.lock
+      - ./.dvc/cache:/app/.dvc/cache
+    depends_on: [prefect]
+    profiles: ["pipeline"]
+
 volumes:
   model_artifacts:
   api_logs:

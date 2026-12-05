@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 
 import numpy as np
 import pandas as pd
@@ -82,21 +82,26 @@ def load_history() -> list[dict]:
 
 
 def _drift_streak(site_id: str, current_share: float, history: list[dict], thr: float) -> int:
-    """Consecutive runs (latest first, one per day, including this one) with share > thr."""
+    """Consecutive calendar days (UTC), ending today, whose drift share was > thr.
+
+    Today counts once (this run). Then yesterday, the day before, ... each needs a real (not
+    demo) run with share > thr; the latest run of a day decides. A calm day or a day without a
+    run ends the streak, so drifted runs weeks apart never add up.
+    """
     if current_share <= thr:
         return 0
-    streak, seen_days = 1, {datetime.now(UTC).date().isoformat()}
+    streak, expected = 1, datetime.now(UTC).date() - timedelta(days=1)
     for rec in reversed(history):
         site = ((rec.get("drift") or {}).get("sites") or {}).get(site_id)
         if not site or site.get("simulated_drift"):
             continue
-        day = rec["run_at"][:10]
-        if day in seen_days:  # several runs on one day count once
+        day = date.fromisoformat(rec["run_at"][:10])
+        if day > expected:  # today, or a day already counted: its latest run was seen first
             continue
-        if site.get("drift_share", 0) <= thr:
+        if day < expected or site.get("drift_share", 0) <= thr:
             break
-        seen_days.add(day)
         streak += 1
+        expected -= timedelta(days=1)
     return streak
 
 
