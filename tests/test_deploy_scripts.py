@@ -52,3 +52,16 @@ def test_smoke_test_sample_request_exists():
     pytest.importorskip("requests")
     smoke = _load("smoke_test")
     assert smoke.SAMPLE.is_file()
+
+
+def test_submission_zip_leaves_out_secrets_data_and_weights():
+    zipper = _load("make_submission_zip")
+    kept, dropped = zipper.select([
+        "README.md", ".env.example", "src/solarcast/api/main.py", "data/interim/.gitkeep",
+        ".env", "src/.env", ".dvc/config.local", "data/raw/weather.parquet",
+        "models/serving/2/model.ckpt", "src/solarcast/__pycache__/x.pyc", ".venv/lib/a.py",
+    ])
+    assert kept == ["README.md", ".env.example", "src/solarcast/api/main.py",
+                    "data/interim/.gitkeep"]
+    assert len(dropped) == 7
+    assert zipper.NAME == "23L-3008_23L-1018_23L-0565_Phase2"
