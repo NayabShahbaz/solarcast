@@ -26,8 +26,7 @@ REPORTS_DIR = Path(os.getenv("REPORTS_DIR", str(DEFAULT_REPORTS_DIR)))
 SITE_ID = "lahore_pvgis_01"
 EXAMPLE, UPLOAD = "Use an example sunny week (quick demo)", "Upload my own readings"
 
-st.set_page_config(page_title="SolarCast: tomorrow's solar forecast", page_icon="☀️",
-                   layout="centered")
+st.set_page_config(page_title="SolarCast: tomorrow's solar forecast", layout="centered")
 
 
 @st.cache_data(ttl=30, show_spinner=False)
@@ -48,11 +47,11 @@ def _shared_data_check() -> dict | None:
 info, problem = _status(API_URL)
 ready = info is not None
 
-st.title("☀️ SolarCast")
+st.title("SolarCast")
 st.write("See how much electricity your rooftop solar panels in **Lahore** are likely to make "
          "**tomorrow**, hour by hour.")
 if ready:
-    st.caption(f"✅ Forecast service is online · forecast model version {info.get('model_version')}")
+    st.caption(f"Forecast service is online · forecast model version {info.get('model_version')}")
 else:
     st.warning("The forecast service isn't available right now. It may still be starting up "
                "(this can take a minute). Please try again shortly.")
@@ -83,7 +82,7 @@ with tab_fc:
                      "yesterday, with these columns:")
             st.write(", ".join(f"`{c}`" for c in client.HISTORY_COLUMNS))
 
-    run = st.button("☀️ Show tomorrow's forecast", type="primary", use_container_width=True,
+    run = st.button("Show tomorrow's forecast", type="primary", use_container_width=True,
                     disabled=not ready)
 
     if run:
@@ -95,7 +94,7 @@ with tab_fc:
                 source_note = f"Based on the readings in **{upload.name}**."
             else:
                 history = client.demo_history(capacity, client.forecast_day_start())
-                source_note = ("ℹ️ This forecast starts from an **example** sunny week, not from "
+                source_note = ("This forecast starts from an **example** sunny week, not from "
                                "readings of a real home.")
             body = client.build_request(SITE_ID, capacity, history)
             with st.spinner("Working out tomorrow's forecast..."):
@@ -171,7 +170,7 @@ with tab_acc:
 
 # ------------------------------------------------------------------ system check
 with tab_check:
-    st.write("**Forecast service:** " + ("online ✅" if ready else "not available right now ⚠️"))
+    st.write("**Forecast service:** " + ("online" if ready else "not available right now"))
     if ready:
         st.write(f"**Forecast model version:** {info.get('model_version')}")
     mon = client.monitoring_summary(client.newest_report(
@@ -185,7 +184,7 @@ with tab_check:
         st.write(f"**Last automatic data check:** {when} (UTC)")
         st.caption("Every day the system compares the latest weather with the same time of year "
                    "in the data the model learned from.")
-        answer = "Yes ⚠️" if changed else "No ✅"
+        answer = "Yes" if changed else "No"
         if moved and not changed:
             verb = "were" if " and " in moved else "was"
             answer += f" (only {moved} {verb} a bit different, which is not enough to matter)"
@@ -193,7 +192,7 @@ with tab_check:
             answer += f" ({moved} changed)"
         st.write("**Has the incoming weather data changed unusually?** " + answer)
         st.write("**Does the model need retraining?** "
-                 + ("Yes, an update was requested ⚠️" if mon["retrain"] else "No ✅"))
+                 + ("Yes, an update was requested" if mon["retrain"] else "No"))
         with st.expander("Details for the team"):
             st.json({"training_status": mon["training_status"], "reasons": mon["reasons"],
                      "sites": mon["sites"], "errors": mon["errors"]})
