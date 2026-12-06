@@ -64,6 +64,49 @@ def demo_history(capacity_kw: float, forecast_start: pd.Timestamp) -> pd.DataFra
     })
 
 
+# Scale factor of Member 1's PV model, fitted to PVGIS over the training years
+# (data/processed/metadata.json "pv_model_k"; that file is data and is not in the website image).
+PV_MODEL_K = 0.9225
+
+
+def live_history(site: dict, capacity_kw: float, now: datetime | None = None
+                 ) -> tuple[pd.DataFrame, dict]:
+    """The last 7 days of real Lahore weather from Open-Meteo, with panel output ESTIMATED by
+    Member 1's PV model for a system of `capacity_kw` - the same steps as the daily pipeline
+    (solarcast.data.pipeline.daily_ingest): fetch -> clean -> PV model -> align.
+
+    Returns (168 hourly rows ending at 23:00 Lahore time tonight, info). Hours after `now` have
+    not happened yet, so their weather is Open-Meteo's forecast; info counts them.
+    Raises ValueError if the weather service fails or the week has gaps.
+    """
+    from solarcast.data import preprocess
+    from solarcast.data.ingest import open_meteo, pv_model
+    from solarcast.data.ingest._http import SourceError
+
+    start = forecast_day_start(now)
+    me = {**site, "panel_capacity_kw": float(capacity_kw)}
+    try:
+        raw = open_meteo.fetch_forecast(me, past_days=8, forecast_days=2)
+    except (SourceError, requests.RequestException) as e:
+        raise ValueError(f"The weather service couldn't be reached: {e}") from e
+    weather = preprocess.clean_weather(raw)
+    weather = weather[weather["timestamp"] < start]
+    gen = pv_model.estimate_generation(weather, me, PV_MODEL_K)
+    rows = preprocess.align_weather_and_generation(
+        weather, preprocess.clean_generation(gen, me["panel_capacity_kw"]), me)
+    rows = rows.sort_values("timestamp").tail(HISTORY_HOURS).reset_index(drop=True)
+    expected = pd.date_range(end=start - pd.Timedelta(hours=1), periods=HISTORY_HOURS,
+                             freq="h", tz="UTC")
+    if len(rows) < HISTORY_HOURS or not rows["timestamp"].reset_index(drop=True).equals(
+            pd.Series(expected, name="timestamp")):
+        raise ValueError("The latest weather has gaps, so it can't be used right now. "
+                         "Please try again later or use the example week.")
+    observed_until = pd.Timestamp(now or datetime.now(UTC)).tz_convert("UTC").floor("h")
+    info = {"from": rows["timestamp"].min(), "to": rows["timestamp"].max(),
+            "forecast_hours": int((rows["timestamp"] >= observed_until).sum())}
+    return rows[HISTORY_COLUMNS], info
+
+
 def parse_history_upload(name: str, data: bytes) -> pd.DataFrame:
     """Read an uploaded CSV / Parquet / JSON history (or a full request JSON with "history")."""
     if name.lower().endswith(".csv"):

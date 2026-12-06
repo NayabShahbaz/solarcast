@@ -5,14 +5,14 @@
 **Links:** [GitHub](https://github.com/NayabShahbaz/solarcast) ·
 [DagsHub (data + DVC)](https://dagshub.com/NayabShahbaz/solarcast) ·
 [MLflow experiments](https://dagshub.com/NayabShahbaz/solarcast.mlflow) ·
-**Live:** website `https://<HF_SPACE_OWNER>-solarcast-web.hf.space`,
-API `https://<HF_SPACE_OWNER>-solarcast-api.hf.space` (filled in after the first deploy; see
-[infra/huggingface/README.md](infra/huggingface/README.md))
+**Live:** [website](https://solarcast-web.onrender.com) ·
+[API](https://solarcast-api.onrender.com/health) (free plan: after 15 idle minutes the first visit
+takes a few minutes to wake up; see [infra/render/README.md](infra/render/README.md))
 
 Day-ahead **hourly** solar generation forecasts (kWh) for net-metered rooftop systems in Lahore,
 built as a reproducible, tested and monitored ML pipeline. Data versions (DVC) and experiments
 (MLflow) live on DagsHub; the FastAPI service and the website run in Docker and are deployed to
-Hugging Face Spaces by GitHub Actions.
+Render by GitHub Actions.
 
 **Team (BCS-7A):**
 
@@ -32,7 +32,7 @@ NASA POWER / Open-Meteo / PVGIS / inverter CSV
    windows + features ──► baselines / Chronos-Bolt / TFT ──► MLflow registry
         │  promotion gate
         ▼                              ── Member 3
-   GitHub Actions CI ──► Docker (CPU) API + website ──► GHCR ──► Hugging Face Spaces
+   GitHub Actions CI ──► Docker (CPU) API + website ──► GHCR ──► Render
         │
         ▼                              ── Member 1 + 3
    Evidently drift + errors ──► Streamlit dashboard / retraining trigger
@@ -57,8 +57,8 @@ NASA POWER / Open-Meteo / PVGIS / inverter CSV
 │   └── dashboard/              M3  Streamlit
 ├── tests/                      pytest (data/, models/, api/, dashboard/, deploy scripts)
 ├── docker/ + docker-compose.yml   M3 images (api, dashboard, pipeline) + local stack
-├── infra/huggingface/          M3  cloud deployment notes (one-time setup, rollback)
-├── scripts/                    deploy_hf.py, smoke_test.py, make_submission_zip.py, DVC helpers
+├── infra/render/               M3  cloud deployment notes (one-time setup, rollback)
+├── scripts/                    deploy_render.py, smoke_test.py, make_submission_zip.py, DVC helpers
 ├── .github/workflows/          M3  ci.yml (lint, tests, image build), cd.yml (publish + deploy)
 ├── requirements.txt            pinned Linux/Python 3.11 versions (pyproject.toml is the source)
 ├── notebooks/                  exploration only — nothing in production imports these
@@ -69,7 +69,7 @@ NASA POWER / Open-Meteo / PVGIS / inverter CSV
 > **Data + experiments live on DagsHub:**
 > [NayabShahbaz/solarcast](https://dagshub.com/NayabShahbaz/solarcast) holds the DVC remote,
 > the daily/monitoring bucket and the MLflow server. The API and website images are published to
-> GitHub Container Registry and run on Hugging Face Spaces. Setup: [docs/data_workflow.md](docs/data_workflow.md).
+> GitHub Container Registry and run on Render. Setup: [docs/data_workflow.md](docs/data_workflow.md).
 
 ## Reproduce from a fresh clone
 
@@ -178,11 +178,10 @@ the model was on test data and the latest monitoring result.
   both Docker images.
 - **CD** (`.github/workflows/cd.yml`, only after CI passes on `main`): pushes
   `ghcr.io/nayabshahbaz/solarcast-api` and `solarcast-dashboard` tagged with the commit SHA,
-  points the two Hugging Face Spaces at exactly those images (`scripts/deploy_hf.py`), waits until
+  points the two Render services at exactly those images (`scripts/deploy_render.py`), waits until
   they run and smoke-tests the live API. Rollback: run CD by hand with an older SHA as `tag`.
-- Credentials (`HF_TOKEN`, `DAGSHUB_USER`, `DAGSHUB_TOKEN`) are GitHub secrets; deployment is
-  skipped until the `HF_SPACE_OWNER` variable is set. Details:
-  [infra/huggingface/README.md](infra/huggingface/README.md).
+- Credentials (`RENDER_API_KEY`, `DAGSHUB_USER`, `DAGSHUB_TOKEN`) are GitHub secrets; deployment
+  is skipped until `RENDER_API_KEY` is set. Details: [infra/render/README.md](infra/render/README.md).
 - `requirements.txt` pins every package version for Linux + Python 3.11 (CPU PyTorch):
   `pip install -r requirements.txt --extra-index-url https://download.pytorch.org/whl/cpu`.
   `pyproject.toml` remains the source of truth.

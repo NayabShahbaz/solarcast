@@ -222,3 +222,88 @@ def test_shared_data_check_survives_storage_errors(monkeypatch):
     monkeypatch.setattr(storage, "is_configured", lambda: True)
     monkeypatch.setattr(storage, "client", broken)
     assert client.fetch_shared_monitoring() is None
+
+
+# ---------------------------------------------------------------- latest Lahore weather (live)
+SITE = {"site_id": "lahore_pvgis_01", "latitude": 31.52, "longitude": 74.36,
+        "panel_capacity_kw": 10.0, "tilt_deg": 20, "azimuth_deg": 180}
+NOW = datetime(2026, 12, 4, 15, 0, tzinfo=UTC)  # forecast day 5 Dec, starts 19:00 UTC 4 Dec
+
+
+def fake_open_meteo(drop_hour=None):
+    """What open_meteo.fetch_forecast returns: hourly weather, 8 past days + 2 forecast days."""
+    def fetch(site, past_days=0, forecast_days=2):
+        idx = pd.date_range("2026-11-26T00:00Z", "2026-12-05T23:00Z", freq="h")
+        local = idx.tz_convert(client.LOCAL_TZ).hour
+        sun = [max(0.0, __import__("math").sin(__import__("math").pi * (h - 6) / 12))
+               for h in local]
+        df = pd.DataFrame({"timestamp": idx, "ghi_wm2": [700 * s for s in sun],
+                           "gti_wm2": [800 * s for s in sun], "temp_c": 20.0,
+                           "cloud_cover_pct": 10.0, "rel_humidity_pct": 50.0,
+                           "wind_speed_ms": 2.0})
+        if drop_hour is not None:  # a long hole the cleaning step can't fill
+            df = df[(df["timestamp"] < drop_hour) |
+                    (df["timestamp"] >= drop_hour + pd.Timedelta(hours=12))]
+        return df
+    return fetch
+
+
+def test_live_week_is_real_weather_with_estimated_output(monkeypatch):
+    from solarcast.data.ingest import open_meteo
+    monkeypatch.setattr(open_meteo, "fetch_forecast", fake_open_meteo())
+    small, info = client.live_history(SITE, 5.0, now=NOW)
+    big, _ = client.live_history(SITE, 10.0, now=NOW)
+    assert list(small.columns) == client.HISTORY_COLUMNS
+    assert len(small) == client.HISTORY_HOURS
+    assert small["timestamp"].max() == START - pd.Timedelta(hours=1)  # 23:00 Lahore tonight
+    assert (small["timestamp"].diff().dropna() == pd.Timedelta(hours=1)).all()
+    # estimated output scales with the visitor's system size; nothing at night
+    assert big["generation_kwh"].sum() == pytest.approx(2 * small["generation_kwh"].sum())
+    assert small["generation_kwh"].max() > 0 and small["generation_kwh"].min() == 0
+    assert info["forecast_hours"] == 4  # 15:00-18:00 UTC haven't happened yet
+    body = client.build_request("lahore_pvgis_01", 5.0, small)
+    assert body["forecast_date"] == "2026-12-05"
+    PredictRequest(**body)
+
+
+def test_live_week_with_gaps_or_no_service_is_refused_politely(monkeypatch):
+    from solarcast.data.ingest import open_meteo
+    from solarcast.data.ingest._http import SourceError
+    monkeypatch.setattr(open_meteo, "fetch_forecast",
+                        fake_open_meteo(drop_hour=pd.Timestamp("2026-12-02T06:00Z")))
+    with pytest.raises(ValueError, match="gaps"):
+        client.live_history(SITE, 5.0, now=NOW)
+
+    def down(*a, **k):
+        raise SourceError("open-meteo: 503")
+    monkeypatch.setattr(open_meteo, "fetch_forecast", down)
+    with pytest.raises(ValueError, match="weather service"):
+        client.live_history(SITE, 5.0, now=NOW)
+
+
+def test_website_forecasts_from_the_latest_weather_by_default(monkeypatch, api_client):
+    pytest.importorskip("streamlit")
+    pytest.importorskip("plotly")
+    from streamlit.testing.v1 import AppTest
+
+    week = client.demo_history(5, START)
+    info = {"from": week["timestamp"].min(), "to": week["timestamp"].max(), "forecast_hours": 4}
+    sent = []
+
+    def predict(api_url, body, timeout=60):
+        sent.append(body)
+        r = api_client.post("/predict", json=body)
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    monkeypatch.setattr(client, "fetch_shared_monitoring", lambda: None)
+    monkeypatch.setattr(client, "api_get", lambda *a, **k: {"model_version": "2"})
+    monkeypatch.setattr(client, "live_history", lambda site, cap, now=None: (week, info))
+    monkeypatch.setattr(client, "api_predict", predict)
+    at = AppTest.from_file("../../src/solarcast/dashboard/app.py", default_timeout=30).run()
+    assert at.radio[0].value.startswith("Use the latest Lahore weather")
+    at.button[-1].click().run()
+    assert not at.exception
+    assert sent and sent[0]["site"]["site_id"] == "lahore_pvgis_01"
+    text = " ".join(c.value for c in at.caption)
+    assert "real Lahore weather" in text and "estimated" in text

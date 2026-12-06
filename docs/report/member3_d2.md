@@ -34,24 +34,24 @@ Two images are built from the repository:
 ```
 every push / PR ─► CI: ruff ─► pytest ─► build API + website images (no push)
 main, CI green  ─► CD: push ghcr.io/nayabshahbaz/solarcast-{api,dashboard}:<commit sha>
-                       ─► point both Hugging Face Spaces at those images (scripts/deploy_hf.py)
+                       ─► point both Render services at those images (scripts/deploy_render.py)
                        ─► wait until running ─► smoke-test the live API (scripts/smoke_test.py)
 ```
 
 - **CD runs only after CI succeeds on `main`.** Pull requests only test and build.
 - `main` is protected: changes go in only through a PR with green CI.
-- Credentials are GitHub secrets: `HF_TOKEN`, `DAGSHUB_USER`, `DAGSHUB_TOKEN`. CD copies the
-  DagsHub login into the API Space as Space secrets.
+- Credentials are GitHub secrets: `RENDER_API_KEY`, `DAGSHUB_USER`, `DAGSHUB_TOKEN`. CD stores the
+  DagsHub login as Render environment variables of the two services.
 - **Rollback:** run CD by hand with an older commit SHA.
 
-## Deployment (Hugging Face Spaces)
+## Deployment (Render)
 
-Two free Docker Spaces (2 vCPU, 16 GB RAM, enough for CPU PyTorch):
+Two free Render web services (512 MB RAM, 0.1 CPU each; the API needs about 450 MB):
 
-- `solarcast-api` (port 8000);
-- `solarcast-web` (port 8501), which calls the API Space.
+- `solarcast-api` (https://solarcast-api.onrender.com);
+- `solarcast-web` (https://solarcast-web.onrender.com), which calls the API.
 
-Each Space's Dockerfile is a single `FROM ghcr.io/...:<sha>` line. The cloud therefore runs **the
+Each service pulls the published `ghcr.io/...:<sha>` image. The cloud therefore runs **the
 same image that CI built and tested**; nothing is rebuilt from source. The API writes one JSON
 log line per request with:
 
@@ -62,8 +62,8 @@ log line per request with:
 - success flag;
 - error category.
 
-These lines appear under the Space's *Logs* tab. Setup and checks:
-[infra/huggingface/README.md](../../infra/huggingface/README.md).
+These lines appear under the service's *Logs* tab on Render. Setup and checks:
+[infra/render/README.md](../../infra/render/README.md).
 
 ## Website
 
@@ -104,5 +104,7 @@ button.
   without `forecast_date`. Fixed, with a test that runs the website against the real FastAPI app.
 - **Slow installs.** pip backtracked for over 10 minutes on this dependency set. CI and
   `requirements.txt` use uv instead.
-- **Cloud choice.** We moved from the planned AWS EC2 to Hugging Face Spaces: free, enough memory
-  for CPU PyTorch, and able to run a published image directly.
+- **Cloud choice.** We moved from the planned AWS EC2 to Hugging Face Spaces, then found Docker
+  Spaces now need a paid plan. Render's free plan runs our published images without a card; the
+  trade-off is 512 MB / 0.1 CPU and sleeping after 15 idle minutes. We checked beforehand that
+  the API fits: in a container limited to 512 MB and 0.1 CPU it stayed under 230 MB while loading.

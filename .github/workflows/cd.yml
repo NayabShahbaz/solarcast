@@ -1,14 +1,13 @@
-# [Member 3] CD: publish the tested images and deploy them to Hugging Face Spaces.
+# [Member 3] CD: publish the tested images and deploy them to Render.
 #
 # Runs only after CI succeeds for a push to main (or by hand, e.g. to roll back to an older tag).
 #   1. publish: build the API and website images and push them to GitHub Container Registry,
 #      tagged with the commit SHA (and "latest").
-#   2. deploy:  point the two Hugging Face Spaces at that exact image tag (scripts/deploy_hf.py),
+#   2. deploy:  point the two Render services at that exact image tag (scripts/deploy_render.py),
 #      then smoke-test the live API: /health, a real /predict and an invalid request.
 #
-# One-time setup (repo admin): see infra/huggingface/README.md
-#   secrets:   HF_TOKEN, DAGSHUB_USER, DAGSHUB_TOKEN
-#   variable:  HF_SPACE_OWNER   (deploy is skipped while it is empty)
+# One-time setup (repo admin): see infra/render/README.md
+#   secrets:   RENDER_API_KEY, DAGSHUB_USER, DAGSHUB_TOKEN   (deploy is skipped without the key)
 name: CD
 
 on:
@@ -73,27 +72,40 @@ jobs:
   deploy:
     needs: publish
     if: >-
-      !cancelled() && vars.HF_SPACE_OWNER != '' &&
-      (needs.publish.result == 'success' || inputs.tag != '')
+      !cancelled() && (needs.publish.result == 'success' || inputs.tag != '')
     runs-on: ubuntu-latest
     env:
       TAG: ${{ inputs.tag || needs.publish.outputs.tag }}
+      RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
     steps:
+      - name: Deployment configured?
+        id: cfg
+        run: |
+          if [ -z "$RENDER_API_KEY" ]; then
+            echo "::notice::RENDER_API_KEY secret not set - images published, deployment skipped"
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/checkout@v4
+        if: steps.cfg.outputs.enabled == 'true'
       - uses: actions/setup-python@v5
+        if: steps.cfg.outputs.enabled == 'true'
         with:
           python-version: "3.11"
-      - run: pip install "huggingface_hub>=0.25" requests
-      - name: Point the Spaces at the published image
+      - run: pip install requests python-dotenv
+        if: steps.cfg.outputs.enabled == 'true'
+      - name: Deploy the published images to Render
+        id: deploy
+        if: steps.cfg.outputs.enabled == 'true'
         env:
-          HF_TOKEN: ${{ secrets.HF_TOKEN }}
           MLFLOW_TRACKING_USERNAME: ${{ secrets.DAGSHUB_USER }}
           MLFLOW_TRACKING_PASSWORD: ${{ secrets.DAGSHUB_TOKEN }}
-        run: >-
-          python scripts/deploy_hf.py --owner "${{ vars.HF_SPACE_OWNER }}" --tag "$TAG"
-          --registry "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}" --wait 1500
-      - name: Smoke-test the live API (health, real forecast, invalid request)
         run: |
-          URL=$(python -c "import sys; sys.path.insert(0, 'scripts'); from deploy_hf import space_url; print(space_url('${{ vars.HF_SPACE_OWNER }}', 'solarcast-api'))")
-          echo "Live API: $URL"
-          python scripts/smoke_test.py "$URL" --wait 1200
+          python scripts/deploy_render.py --tag "$TAG"             --registry "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}" --wait 1500 | tee deploy.log
+          echo "api=$(tail -n 20 deploy.log | grep '^{' | python -c 'import json,sys; print(json.load(sys.stdin)["api"])')" >> "$GITHUB_OUTPUT"
+      - name: Smoke-test the live API (health, real forecast, invalid request)
+        if: steps.cfg.outputs.enabled == 'true'
+        run: |
+          echo "Live API: ${{ steps.deploy.outputs.api }}"
+          python scripts/smoke_test.py "${{ steps.deploy.outputs.api }}" --wait 1200

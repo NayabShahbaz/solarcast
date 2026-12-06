@@ -42,8 +42,8 @@
     <tr><th style="width:24%">GitHub (public)</th><td><a href="https://github.com/NayabShahbaz/solarcast">github.com/NayabShahbaz/solarcast</a></td></tr>
     <tr><th>DagsHub (data, DVC)</th><td><a href="https://dagshub.com/NayabShahbaz/solarcast">dagshub.com/NayabShahbaz/solarcast</a></td></tr>
     <tr><th>MLflow (runs, registry)</th><td><a href="https://dagshub.com/NayabShahbaz/solarcast.mlflow">dagshub.com/NayabShahbaz/solarcast.mlflow</a> · model <code>solarcast-tft</code> v2 = <code>@production</code></td></tr>
-    <tr><th>Live website</th><td class="todo">https://&lt;HF_SPACE_OWNER&gt;-solarcast-web.hf.space <i>(added after the first deployment)</i></td></tr>
-    <tr><th>Live API</th><td class="todo">https://&lt;HF_SPACE_OWNER&gt;-solarcast-api.hf.space · <code>/health</code>, <code>/model-info</code>, <code>POST /predict</code></td></tr>
+    <tr><th>Live website</th><td><a href="https://solarcast-web.onrender.com">solarcast-web.onrender.com</a> <i>(free plan: after 15 idle minutes the first visit takes a few minutes to wake up)</i></td></tr>
+    <tr><th>Live API</th><td><a href="https://solarcast-api.onrender.com/health">solarcast-api.onrender.com</a> · <code>/health</code>, <code>/model-info</code>, <code>POST /predict</code></td></tr>
   </table>
 
   <h2>1. What the system does</h2>
@@ -58,7 +58,7 @@
     <img src="architecture.png" alt="SolarCast architecture diagram">
     <figcaption>Figure 1: Architecture. (1) Data is ingested, validated and versioned with DVC on DagsHub; training
       logs to MLflow and registers the model. (2) GitHub Actions tests and builds the images, publishes them to
-      GitHub Container Registry and deploys the same images to Hugging Face Spaces. (3) Every request is logged,
+      GitHub Container Registry and deploys the same images to Render. (3) Every request is logged,
       Evidently checks for drift, and the retraining hook retrains and promotes only a better model.</figcaption>
   </figure>
 
@@ -66,7 +66,7 @@
     <tr><th style="width:17%">Member</th><th>D2 responsibility</th></tr>
     <tr><td>1 · Nayab</td><td>Inference-ready 168-hour history, Evidently drift monitoring, retraining hook and promotion gate, pipeline container</td></tr>
     <tr><td>2 · Samiha</td><td>Model loading from the registry, <code>predict()</code>, FastAPI endpoints, structured service logs, forecast log, first <code>@production</code></td></tr>
-    <tr><td>3 · Izza</td><td>API and website containers, compose stack, website, CI/CD, Hugging Face deployment, diagram, report, submission</td></tr>
+    <tr><td>3 · Izza</td><td>API and website containers, compose stack, website, CI/CD, Render deployment, diagram, report, submission</td></tr>
   </table>
 </section>
 
@@ -146,15 +146,14 @@
       <h3>CI/CD (GitHub Actions)</h3>
 <pre>push / PR  ─► CI: ruff ─► pytest ─► build images
 main, CI ok ─► CD: push images to GHCR (:&lt;sha&gt;)
-            ─► point both Spaces at them
+            ─► point both Render services at them
             ─► wait ─► smoke-test the live API</pre>
       <ul>
         <li><b>Branch control:</b> pull requests only test and build. CD runs only after CI passes on
           <code>main</code>, which is protected.</li>
-        <li><b>Credentials:</b> <code>HF_TOKEN</code>, <code>DAGSHUB_USER</code> and <code>DAGSHUB_TOKEN</code>
+        <li><b>Credentials:</b> <code>RENDER_API_KEY</code>, <code>DAGSHUB_USER</code> and <code>DAGSHUB_TOKEN</code>
           are GitHub secrets.</li>
-        <li><b>Hosting:</b> two Hugging Face Docker Spaces (2 vCPU, 16 GB RAM). Each Space's Dockerfile is just
-          <code>FROM</code> the tested image, so the cloud runs exactly what CI built.</li>
+        <li><b>Hosting:</b> two free Render web services (512 MB, 0.1 CPU each; the API needs about 450 MB). Render pulls the tested image from GHCR, so the cloud runs exactly what CI built.</li>
         <li><b>Rollback:</b> rerun CD with an older SHA.</li>
       </ul>
     </div>
@@ -166,20 +165,21 @@ main, CI ok ─► CD: push images to GHCR (:&lt;sha&gt;)
   </figure>
   <div class="two">
     <figure>
-      <img src="smoke_test_docker.jpg" alt="smoke test output">
-      <figcaption>Figure 5: <code>scripts/smoke_test.py</code>: health, a real 24-hour forecast, and an invalid
-        request rejected with 422. CD runs the same test on the live API.</figcaption>
+      <img src="smoke_test_live.png" alt="live smoke test">
+      <figcaption>Figure 5: <code>scripts/smoke_test.py</code> against the <b>live</b> API on Render: health, a
+        real 24-hour forecast from model v2, and an invalid request rejected with 422 (the same test passed
+        on the local containers).</figcaption>
     </figure>
     <figure>
-      <img src="api_service_logs_docker.jpg" alt="API service logs">
-      <figcaption>Figure 6: Service logs for one valid request (200, 821 ms, model v2) and one invalid request
-        (422, <code>validation_error</code>).</figcaption>
+      <img src="api_service_logs_live.png" alt="live API service logs">
+      <figcaption>Figure 6: Render service logs for one valid request (200, 2.4 s on 0.1 CPU, model v2) and
+        one invalid request (422, <code>validation_error</code>).</figcaption>
     </figure>
   </div>
   <div class="two">
     <figure style="flex:0 0 33%">
-      <img src="website_forecast_docker.jpg" alt="SolarCast website forecast">
-      <figcaption>Figure 7: The website in plain language: enter the system size, press one button, read
+      <img src="website_live.jpg" alt="SolarCast live website forecast">
+      <figcaption>Figure 7: The live website (solarcast-web.onrender.com) in plain language: enter the system size, press one button, read
         tomorrow's total, likely range, sunniest hour and hourly chart.</figcaption>
     </figure>
     <div>
@@ -193,8 +193,7 @@ main, CI ok ─► CD: push images to GHCR (:&lt;sha&gt;)
           the weather change unusually, and was retraining requested?</li>
       </ul>
       <p>If the service is down, the page says so plainly and disables the button.</p>
-      <div class="todo">Screenshots to add after the first deployment: the green CI/CD run, the live website and
-        <code>/predict</code> output, and the Space logs.</div>
+      <figure><img src="cicd_runs.png" alt="GitHub Actions CI and CD runs"><figcaption>Figure 8: GitHub Actions on <code>main</code> after merging PR #12: CI (lint, tests, image builds) and CD (publish images) passing.</figcaption></figure>
     </div>
   </div>
 </section>
@@ -205,13 +204,13 @@ main, CI ok ─► CD: push images to GHCR (:&lt;sha&gt;)
   <div class="two">
     <figure style="flex:0 0 50%">
       <img src="evidence/drift_report.png" alt="Evidently drift report">
-      <figcaption>Figure 8: Evidently drift report, 2026-12-04. Only wind speed drifted (1 of 6 inputs), so no
+      <figcaption>Figure 9: Evidently drift report, 2026-12-04. Only wind speed drifted (1 of 6 inputs), so no
         retraining.</figcaption>
     </figure>
     <div>
       <ul>
         <li><b>Service health:</b> each request's latency, status and error category is logged as JSON (Figure 6).
-          In the cloud these lines appear in the Space's <i>Logs</i> tab. The website's <i>System check</i> tab
+          In the cloud these lines appear in Render's <i>Logs</i> tab (Figure 6). The website's <i>System check</i> tab
           shows the latest monitoring result.</li>
         <li><b>Data drift:</b> every day the last 14 days of weather are compared with the same season in the
           training years. Only daylight hours count, each input has a threshold calibrated on past years, and a
@@ -229,7 +228,7 @@ WARNING RETRAIN TRIGGERED: lahore_pvgis_01:
   controlled demo drift, share 0.83 &gt; 0.5
 WARNING dry run: training and the promotion gate
   are skipped</pre>
-      <p style="font-size:8.4pt;color:#555">Figure 9: Retraining hook log (demo run).</p>
+      <p style="font-size:8.4pt;color:#555">Figure 10: Retraining hook log (demo run).</p>
     </div>
   </div>
 
@@ -247,8 +246,7 @@ WARNING dry run: training and the promotion gate
       now pinned.</li>
     <li><b>Slow dependency resolution:</b> pip backtracked for 10+ minutes. We now use uv, and
       <code>requirements.txt</code> is pinned.</li>
-    <li><b>Cloud choice:</b> moved from the planned AWS EC2 to Hugging Face Spaces: free, enough memory for CPU
-      PyTorch, and runs our published image directly.</li>
+    <li><b>Cloud choice:</b> the planned AWS EC2 and then Hugging Face Spaces both turned out to need payment. Render's free plan runs our published images without a card; we first checked locally that the API fits in 512 MB / 0.1 CPU.</li>
   </ul>
 
   <h2>8. Reproduce it</h2>

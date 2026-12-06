@@ -13,10 +13,12 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
 from solarcast.config import REPORTS_DIR as DEFAULT_REPORTS_DIR
+from solarcast.config import sites
 from solarcast.dashboard import client
 
 API_URL = os.getenv("API_URL", "http://localhost:8000").rstrip("/")
@@ -24,6 +26,7 @@ REPORTS_DIR = Path(os.getenv("REPORTS_DIR", str(DEFAULT_REPORTS_DIR)))
 # The model was trained for one Lahore location; it scales to any system size (it forecasts per
 # kW), so visitors only enter their system size.
 SITE_ID = "lahore_pvgis_01"
+LIVE = "Use the latest Lahore weather (updated daily)"
 EXAMPLE, UPLOAD = "Use an example sunny week (quick demo)", "Upload my own readings"
 
 st.set_page_config(page_title="SolarCast: tomorrow's solar forecast", layout="centered")
@@ -36,6 +39,13 @@ def _status(api_url: str) -> tuple[dict | None, str | None]:
         return client.api_get(api_url, "/model-info"), None
     except client.ApiError as e:
         return None, str(e)
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def _live_week(capacity_kw: float, hour: str) -> tuple:
+    """Last 7 days of real Lahore weather with estimated output; refetched at most hourly."""
+    site = next(s for s in sites() if s["site_id"] == SITE_ID)
+    return client.live_history(site, capacity_kw)
 
 
 @st.cache_data(ttl=600, show_spinner=False)
@@ -72,7 +82,11 @@ with tab_fc:
 
     st.subheader("2. Recent sunshine")
     choice = st.radio("The forecast starts from the past 7 days. Which week should it use?",
-                      [EXAMPLE, UPLOAD])
+                      [LIVE, EXAMPLE, UPLOAD])
+    if choice == LIVE:
+        st.caption("Real weather for Lahore from Open-Meteo over the past 7 days. Your panels' "
+                   "output in that week is **estimated** from the weather (the same method as "
+                   "our daily data pipeline), because we don't have your own meter readings.")
     upload = None
     if choice == UPLOAD:
         upload = st.file_uploader("Your last 7 days of hourly readings",
@@ -92,6 +106,16 @@ with tab_fc:
                     raise ValueError("Please choose a file to upload first.")
                 history = client.parse_history_upload(upload.name, upload.getvalue())
                 source_note = f"Based on the readings in **{upload.name}**."
+            elif choice == LIVE:
+                with st.spinner("Getting the latest Lahore weather..."):
+                    hour = pd.Timestamp.now(tz="UTC").floor("h").isoformat()
+                    history, live = _live_week(float(capacity), hour)
+                source_note = (
+                    f"Based on real Lahore weather from {live['from'].tz_convert(client.LOCAL_TZ):%d %b} "
+                    f"to {live['to'].tz_convert(client.LOCAL_TZ):%d %b} (Open-Meteo). Panel output "
+                    "for that week is estimated from the weather, not measured"
+                    + (f"; the last {live['forecast_hours']} hours of tonight's weather are "
+                       "Open-Meteo's forecast." if live["forecast_hours"] else "."))
             else:
                 history = client.demo_history(capacity, client.forecast_day_start())
                 source_note = ("This forecast starts from an **example** sunny week, not from "
