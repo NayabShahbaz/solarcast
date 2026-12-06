@@ -301,7 +301,7 @@ def test_website_forecasts_from_the_latest_weather_by_default(monkeypatch, api_c
 
     monkeypatch.setattr(client, "fetch_shared_monitoring", lambda: None)
     monkeypatch.setattr(client, "api_get", lambda *a, **k: {"model_version": "2"})
-    monkeypatch.setattr(client, "live_history", lambda site, cap, now=None: (week, info))
+    monkeypatch.setattr(client, "live_week", lambda site, cap, now=None: (week, info))
     monkeypatch.setattr(client, "api_predict", predict)
     at = AppTest.from_file("../../src/solarcast/dashboard/app.py", default_timeout=30).run()
     assert at.radio[0].value.startswith("Use the latest Lahore weather")
@@ -310,3 +310,51 @@ def test_website_forecasts_from_the_latest_weather_by_default(monkeypatch, api_c
     assert sent and sent[0]["site"]["site_id"] == "lahore_pvgis_01"
     text = " ".join(c.value for c in at.caption)
     assert "real Lahore weather" in text and "estimated" in text
+
+
+def test_hourly_snapshot_is_stored_and_scaled_to_the_visitors_system(monkeypatch):
+    """The GitHub job stores a 1 kW week; the website scales it (no Open-Meteo call on Render)."""
+    from solarcast.data import storage
+
+    store = {}
+
+    class FakeBucket:
+        def put_object(self, Bucket, Key, Body, ContentType):
+            store[Key] = Body
+
+        def get_object(self, Bucket, Key):
+            import io
+            return {"Body": io.BytesIO(store[Key])}
+
+    monkeypatch.setattr(storage, "is_configured", lambda: True)
+    monkeypatch.setattr(storage, "client", lambda: FakeBucket())
+    monkeypatch.setattr(storage, "bucket", lambda: "solarcast")
+    monkeypatch.setattr(client, "fetch_live_weather", fake_open_meteo())
+    assert client.publish_live_snapshot(SITE, now=NOW) == "live/lahore_pvgis_01_week.json"
+
+    direct, _ = client.live_history(SITE, 6.0, now=NOW)
+
+    def blocked(site, attempts=2):
+        raise AssertionError("must not call Open-Meteo when the snapshot is current")
+    monkeypatch.setattr(client, "fetch_live_weather", blocked)
+    week, info = client.live_week(SITE, 6.0, now=NOW)
+    assert len(week) == client.HISTORY_HOURS
+    assert week["generation_kwh"].sum() == pytest.approx(direct["generation_kwh"].sum())
+    assert info["fetched_at"] == pd.Timestamp(NOW)
+    assert info["forecast_hours"] == 4
+
+
+def test_yesterdays_snapshot_is_not_used(monkeypatch):
+    monkeypatch.setattr(client, "fetch_live_weather", fake_open_meteo())
+    snap = client.live_snapshot(SITE, now=NOW)
+    next_day = datetime(2026, 12, 5, 15, 0, tzinfo=UTC)
+    assert client.snapshot_week(snap, 5.0, now=NOW) is not None
+    assert client.snapshot_week(snap, 5.0, now=next_day) is None
+    assert client.snapshot_week(None, 5.0, now=NOW) is None
+    # a current snapshot is used; yesterday's one -> the website fetches the weather itself
+    monkeypatch.setattr(client, "fetch_shared_live_week", lambda site_id: snap)
+    assert "fetched_at" in client.live_week(SITE, 5.0, now=NOW)[1]
+    later = datetime(2026, 12, 4, 20, 0, tzinfo=UTC)  # after Lahore midnight: next forecast day
+    week, info = client.live_week(SITE, 5.0, now=later)
+    assert "fetched_at" not in info
+    assert week["timestamp"].max() == pd.Timestamp("2026-12-05T18:00Z")

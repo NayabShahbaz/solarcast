@@ -1,0 +1,35 @@
+# [Member 3] Every hour: store the latest Lahore week (Open-Meteo weather + PV-model output) in
+# the team's DagsHub bucket, where the website reads it. See scripts/publish_live_weather.py.
+name: Live weather
+
+on:
+  schedule:
+    - cron: "17 * * * *"   # hourly; GitHub may start scheduled runs a few minutes late
+  workflow_dispatch:
+
+concurrency:
+  group: live-weather
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install (pandas, requests, boto3 only - no model libraries)
+        run: |
+          pip install uv
+          uv pip install --system -e . "requests>=2.31"
+      - name: Fetch and store
+        env:
+          DAGSHUB_REPO_OWNER: NayabShahbaz
+          DAGSHUB_REPO: solarcast
+          DAGSHUB_TOKEN: ${{ secrets.DAGSHUB_TOKEN }}
+        run: python scripts/publish_live_weather.py
