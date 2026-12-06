@@ -128,6 +128,75 @@ def live_history(site: dict, capacity_kw: float, now: datetime | None = None
     return rows[HISTORY_COLUMNS], info
 
 
+# Hourly snapshot of the live week for a 1 kW system, written by the "Live weather" GitHub
+# workflow (scripts/publish_live_weather.py). The website reads it first: Open-Meteo rate-limits
+# the shared outgoing addresses of free cloud hosts (HTTP 429), GitHub's runners are not blocked.
+def live_key(site_id: str) -> str:
+    return f"live/{site_id}_week.json"
+
+
+def live_snapshot(site: dict, now: datetime | None = None) -> dict:
+    """The live week for a 1 kW system, ready to store (output scales linearly with size)."""
+    week, info = live_history(site, 1.0, now)
+    rows = week.copy()
+    rows["timestamp"] = rows["timestamp"].dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+    fetched = pd.Timestamp(now or datetime.now(UTC)).tz_convert("UTC")
+    return {"site_id": site["site_id"], "capacity_kw": 1.0,
+            "fetched_at": f"{fetched:%Y-%m-%dT%H:%M:%SZ}",
+            "forecast_hours": info["forecast_hours"],
+            "source": f"Open-Meteo weather; generation estimated by the PV model (k={PV_MODEL_K})",
+            "history": rows.to_dict(orient="records")}
+
+
+def publish_live_snapshot(site: dict, now: datetime | None = None) -> str:
+    """Store the snapshot in the team's DagsHub bucket; returns the object key."""
+    from solarcast.data import storage
+
+    if not storage.is_configured():
+        raise RuntimeError("DAGSHUB_REPO_OWNER / DAGSHUB_REPO / DAGSHUB_TOKEN are not set")
+    snap = live_snapshot(site, now)
+    k = live_key(site["site_id"])
+    storage.client().put_object(Bucket=storage.bucket(), Key=k, ContentType="application/json",
+                                Body=json.dumps(snap).encode("utf-8"))
+    return k
+
+
+def fetch_shared_live_week(site_id: str) -> dict | None:
+    """The newest snapshot from the bucket, or None (not configured, missing, any error)."""
+    try:
+        from solarcast.data import storage
+
+        if not storage.is_configured():
+            return None
+        obj = storage.client().get_object(Bucket=storage.bucket(), Key=live_key(site_id))
+        return json.loads(obj["Body"].read())
+    except Exception:  # noqa: BLE001 - no snapshot just means "fetch it directly"
+        return None
+
+
+def snapshot_week(snap: dict | None, capacity_kw: float, now: datetime | None = None
+                  ) -> tuple[pd.DataFrame, dict] | None:
+    """The stored week scaled to `capacity_kw`, if it is for tomorrow's forecast; else None."""
+    if not snap or len(snap.get("history", [])) != HISTORY_HOURS:
+        return None
+    week = pd.DataFrame(snap["history"])
+    week["timestamp"] = pd.to_datetime(week["timestamp"], utc=True)
+    if week["timestamp"].max() != forecast_day_start(now) - pd.Timedelta(hours=1):
+        return None  # yesterday's snapshot: the workflow hasn't run since midnight
+    week["generation_kwh"] = week["generation_kwh"] * capacity_kw / snap.get("capacity_kw", 1.0)
+    info = {"from": week["timestamp"].min(), "to": week["timestamp"].max(),
+            "forecast_hours": int(snap.get("forecast_hours", 0)),
+            "fetched_at": pd.Timestamp(snap["fetched_at"])}
+    return week[HISTORY_COLUMNS], info
+
+
+def live_week(site: dict, capacity_kw: float, now: datetime | None = None
+              ) -> tuple[pd.DataFrame, dict]:
+    """Latest week: the hourly shared snapshot if it is current, else fetch it directly."""
+    shared = snapshot_week(fetch_shared_live_week(site["site_id"]), capacity_kw, now)
+    return shared if shared is not None else live_history(site, capacity_kw, now)
+
+
 def parse_history_upload(name: str, data: bytes) -> pd.DataFrame:
     """Read an uploaded CSV / Parquet / JSON history (or a full request JSON with "history")."""
     if name.lower().endswith(".csv"):

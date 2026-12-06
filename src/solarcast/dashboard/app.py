@@ -41,11 +41,12 @@ def _status(api_url: str) -> tuple[dict | None, str | None]:
         return None, str(e)
 
 
-@st.cache_data(ttl=3600, show_spinner=False)
+@st.cache_data(ttl=900, show_spinner=False)
 def _live_week(capacity_kw: float, hour: str) -> tuple:
-    """Last 7 days of real Lahore weather with estimated output; refetched at most hourly."""
+    """Last 7 days of real Lahore weather with estimated output (the hourly snapshot from the
+    team's bucket, else fetched directly); cached per hour and system size."""
     site = next(s for s in sites() if s["site_id"] == SITE_ID)
-    return client.live_history(site, capacity_kw)
+    return client.live_week(site, capacity_kw)
 
 
 @st.cache_data(ttl=600, show_spinner=False)
@@ -112,7 +113,10 @@ with tab_fc:
                     history, live = _live_week(float(capacity), hour)
                 source_note = (
                     f"Based on real Lahore weather from {live['from'].tz_convert(client.LOCAL_TZ):%d %b} "
-                    f"to {live['to'].tz_convert(client.LOCAL_TZ):%d %b} (Open-Meteo). Panel output "
+                    f"to {live['to'].tz_convert(client.LOCAL_TZ):%d %b} (Open-Meteo"
+                    + (f", updated {live['fetched_at'].tz_convert(client.LOCAL_TZ):%I:%M %p}"
+                       .replace(" 0", " ") if "fetched_at" in live else "")
+                    + "). Panel output "
                     "for that week is estimated from the weather, not measured"
                     + (f"; the last {live['forecast_hours']} hours of tonight's weather are "
                        "Open-Meteo's forecast." if live["forecast_hours"] else "."))
