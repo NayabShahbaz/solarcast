@@ -72,7 +72,8 @@ The website was written for someone with a rooftop system, not a data scientist.
 1. enters the size of their system in kW;
 2. keeps the default, the latest 7 days of real Lahore weather from Open-Meteo (panel output
    estimated with Member 1's PV model, as in the daily pipeline), or picks an example week or
-   uploads their own readings;
+   uploads their own readings (Open-Meteo rate-limits Render's shared address, so the hourly
+   `Live weather` GitHub Actions job stores that week in the DagsHub bucket and the website reads it);
 3. presses **Show tomorrow's forecast**.
 
 The page then shows:

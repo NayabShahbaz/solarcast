@@ -179,23 +179,22 @@ main, CI ok ─► CD: push images to GHCR (:&lt;sha&gt;)
   <div class="two">
     <figure style="flex:0 0 33%">
       <img src="website_live.jpg" alt="SolarCast live website forecast">
-      <figcaption>Figure 7: The live website (solarcast-web.onrender.com) in plain language: enter the system size, press one button, read
-        tomorrow's total, likely range, sunniest hour and hourly chart.</figcaption>
+      <figcaption>Figure 7: The live website forecasting 7 Dec from the latest real Lahore weather.</figcaption>
     </figure>
     <div>
       <h3>Website</h3>
-      <p>Built for a homeowner, not a data scientist. It calls the real API and has three tabs:</p>
+      <p>Built for a homeowner, not a data scientist. It calls the real API (if it is down, the page says so and
+        disables the button) and has three tabs:</p>
       <ul>
         <li><b>Tomorrow's forecast:</b> a one-sentence answer, three key numbers, a chart with a shaded likely
-          range, and an hourly table with CSV download. By default it starts from the <b>latest 7 days of real
-          Lahore weather</b> (Open-Meteo), with panel output estimated by the same PV model as the daily
-          pipeline, so it forecasts the real tomorrow; an example week or an upload can be used instead.</li>
+          range, and an hourly table with CSV download. By default it uses the <b>latest 7 days of real Lahore
+          weather</b> (stored hourly in DagsHub by a scheduled GitHub Actions job) with output estimated by the
+          pipeline's PV model, so it forecasts the real tomorrow.</li>
         <li><b>How accurate is it?</b> Test-set error for the model and a simple comparison method.</li>
         <li><b>System check:</b> monitoring summary. Is the service online, which model version is served, did
           the weather change unusually, and was retraining requested?</li>
       </ul>
-      <p>If the service is down, the page says so plainly and disables the button.</p>
-      <figure><img src="cicd_runs.png" alt="GitHub Actions CI and CD runs"><figcaption>Figure 8: GitHub Actions on <code>main</code> after merging PR #12: CI (lint, tests, image builds) and CD (publish images) passing.</figcaption></figure>
+      <figure><img src="cicd_runs.png" alt="GitHub Actions CI and CD runs"><figcaption>Figure 8: CI (lint, tests, image builds) and CD (publish images) passing on <code>main</code>.</figcaption></figure>
     </div>
   </div>
 </section>
