@@ -69,6 +69,31 @@ def demo_history(capacity_kw: float, forecast_start: pd.Timestamp) -> pd.DataFra
 PV_MODEL_K = 0.9225
 
 
+def fetch_live_weather(site: dict, attempts: int = 2) -> pd.DataFrame:
+    """Open-Meteo's last 8 days + next 2 days for the site, the same query as Member 1's
+    open_meteo.fetch_forecast, but with a short timeout and one quick retry: a visitor is
+    waiting, so a slow or blocked connection must fail in seconds, not minutes (the pipeline's
+    helper waits up to 120 s per try with 4 retries, fine for a nightly job)."""
+    from solarcast.config import params
+    from solarcast.data.ingest import open_meteo
+    from solarcast.data.ingest._http import SourceError
+
+    url = params()["sources"]["open_meteo_forecast_url"]
+    query = open_meteo._base_query(site) | {"past_days": 8, "forecast_days": 2}
+    problem = "no answer"
+    for _ in range(attempts):
+        try:
+            r = requests.get(url, params=query, timeout=(5, 20),
+                             headers={"User-Agent": "solarcast-mlops/0.1 (university project)"})
+            if r.status_code == 200:
+                return open_meteo._to_frame(r.json(), "open-meteo-forecast")
+            problem = f"HTTP {r.status_code}"
+        except (requests.RequestException, ValueError, SourceError) as e:
+            problem = type(e).__name__
+    raise ValueError(f"The weather service couldn't be reached right now ({problem}). "
+                     "Please try again in a minute, or use the example week.")
+
+
 def live_history(site: dict, capacity_kw: float, now: datetime | None = None
                  ) -> tuple[pd.DataFrame, dict]:
     """The last 7 days of real Lahore weather from Open-Meteo, with panel output ESTIMATED by
@@ -80,15 +105,11 @@ def live_history(site: dict, capacity_kw: float, now: datetime | None = None
     Raises ValueError if the weather service fails or the week has gaps.
     """
     from solarcast.data import preprocess
-    from solarcast.data.ingest import open_meteo, pv_model
-    from solarcast.data.ingest._http import SourceError
+    from solarcast.data.ingest import pv_model
 
     start = forecast_day_start(now)
     me = {**site, "panel_capacity_kw": float(capacity_kw)}
-    try:
-        raw = open_meteo.fetch_forecast(me, past_days=8, forecast_days=2)
-    except (SourceError, requests.RequestException) as e:
-        raise ValueError(f"The weather service couldn't be reached: {e}") from e
+    raw = fetch_live_weather(me)
     weather = preprocess.clean_weather(raw)
     weather = weather[weather["timestamp"] < start]
     gen = pv_model.estimate_generation(weather, me, PV_MODEL_K)

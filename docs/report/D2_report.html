@@ -187,7 +187,9 @@ main, CI ok ─► CD: push images to GHCR (:&lt;sha&gt;)
       <p>Built for a homeowner, not a data scientist. It calls the real API and has three tabs:</p>
       <ul>
         <li><b>Tomorrow's forecast:</b> a one-sentence answer, three key numbers, a chart with a shaded likely
-          range, and an hourly table with CSV download.</li>
+          range, and an hourly table with CSV download. By default it starts from the <b>latest 7 days of real
+          Lahore weather</b> (Open-Meteo), with panel output estimated by the same PV model as the daily
+          pipeline, so it forecasts the real tomorrow; an example week or an upload can be used instead.</li>
         <li><b>How accurate is it?</b> Test-set error for the model and a simple comparison method.</li>
         <li><b>System check:</b> monitoring summary. Is the service online, which model version is served, did
           the weather change unusually, and was retraining requested?</li>

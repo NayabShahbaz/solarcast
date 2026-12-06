@@ -231,8 +231,8 @@ NOW = datetime(2026, 12, 4, 15, 0, tzinfo=UTC)  # forecast day 5 Dec, starts 19:
 
 
 def fake_open_meteo(drop_hour=None):
-    """What open_meteo.fetch_forecast returns: hourly weather, 8 past days + 2 forecast days."""
-    def fetch(site, past_days=0, forecast_days=2):
+    """What the Open-Meteo call returns: hourly weather, 8 past days + 2 forecast days."""
+    def fetch(site, attempts=2):
         idx = pd.date_range("2026-11-26T00:00Z", "2026-12-05T23:00Z", freq="h")
         local = idx.tz_convert(client.LOCAL_TZ).hour
         sun = [max(0.0, __import__("math").sin(__import__("math").pi * (h - 6) / 12))
@@ -249,8 +249,7 @@ def fake_open_meteo(drop_hour=None):
 
 
 def test_live_week_is_real_weather_with_estimated_output(monkeypatch):
-    from solarcast.data.ingest import open_meteo
-    monkeypatch.setattr(open_meteo, "fetch_forecast", fake_open_meteo())
+    monkeypatch.setattr(client, "fetch_live_weather", fake_open_meteo())
     small, info = client.live_history(SITE, 5.0, now=NOW)
     big, _ = client.live_history(SITE, 10.0, now=NOW)
     assert list(small.columns) == client.HISTORY_COLUMNS
@@ -267,18 +266,22 @@ def test_live_week_is_real_weather_with_estimated_output(monkeypatch):
 
 
 def test_live_week_with_gaps_or_no_service_is_refused_politely(monkeypatch):
-    from solarcast.data.ingest import open_meteo
-    from solarcast.data.ingest._http import SourceError
-    monkeypatch.setattr(open_meteo, "fetch_forecast",
+    import requests
+    monkeypatch.setattr(client, "fetch_live_weather",
                         fake_open_meteo(drop_hour=pd.Timestamp("2026-12-02T06:00Z")))
     with pytest.raises(ValueError, match="gaps"):
         client.live_history(SITE, 5.0, now=NOW)
 
-    def down(*a, **k):
-        raise SourceError("open-meteo: 503")
-    monkeypatch.setattr(open_meteo, "fetch_forecast", down)
+    monkeypatch.undo()
+    calls = []
+
+    def hangs(url, params=None, timeout=None, headers=None):
+        calls.append(timeout)
+        raise requests.Timeout("read timed out")
+    monkeypatch.setattr(client.requests, "get", hangs)
     with pytest.raises(ValueError, match="weather service"):
         client.live_history(SITE, 5.0, now=NOW)
+    assert calls == [(5, 20), (5, 20)]  # short timeout, one retry: a visitor is waiting
 
 
 def test_website_forecasts_from_the_latest_weather_by_default(monkeypatch, api_client):

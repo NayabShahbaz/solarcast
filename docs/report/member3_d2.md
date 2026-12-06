@@ -70,7 +70,9 @@ These lines appear under the service's *Logs* tab on Render. Setup and checks:
 The website was written for someone with a rooftop system, not a data scientist. The visitor:
 
 1. enters the size of their system in kW;
-2. uses the recent weather the system already holds, or uploads their own week of readings;
+2. keeps the default, the latest 7 days of real Lahore weather from Open-Meteo (panel output
+   estimated with Member 1's PV model, as in the daily pipeline), or picks an example week or
+   uploads their own readings;
 3. presses **Show tomorrow's forecast**.
 
 The page then shows:
